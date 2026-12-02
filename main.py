@@ -36,7 +36,14 @@ def main():
     parser.add_argument("--control-center", action="store_true", help="Start the local Jarvis Control Center")
     parser.add_argument("--port", type=int, default=8765, help="Control Center port")
     parser.add_argument("--gmail-connect", action="store_true", help="Authorize Gmail read-only access")
+    parser.add_argument("--sentinel", action="store_true", help="Start the Sentinel desktop body")
     args = parser.parse_args()
+
+    if args.sentinel:
+        from sentinel.app import run_sentinel
+
+        run_sentinel()
+        return
 
     if args.say:
         from core.speech import Speaker

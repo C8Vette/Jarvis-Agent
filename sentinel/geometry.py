@@ -96,6 +96,12 @@ def monitor_by_index(index: int | None, monitors: list[Monitor]) -> Monitor:
     return primary_monitor(monitors)
 
 
+def place_bubble_x(width: float, center_x: float, area: Rect, margin: float = 8) -> float:
+    """Global left edge for a bubble centred under the orb but kept inside `area`."""
+    left = center_x - width / 2
+    return max(area.x + margin, min(left, area.right - margin - width))
+
+
 def resolve_spot(spot: Spot, monitors: list[Monitor], size: int) -> Point:
     monitor = monitor_by_index(spot.monitor, monitors)
     if spot.corner:

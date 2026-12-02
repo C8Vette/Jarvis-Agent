@@ -28,3 +28,10 @@ def test_custom_spot_is_clamped_inside_its_monitor():
 def test_nearest_monitor_for_point_off_every_screen():
     assert nearest_monitor(Point(5000, 500), [PRIMARY, LEFT]).index == 0
     assert nearest_monitor(Point(-9000, 500), [PRIMARY, LEFT]).index == 1
+
+
+def test_bubble_stays_on_screen_near_edges():
+    from sentinel.geometry import place_bubble_x
+    assert place_bubble_x(300, 84, PRIMARY.work_area) == 8              # would start at -66
+    assert place_bubble_x(300, 1900, PRIMARY.work_area) == 1920 - 8 - 300
+    assert place_bubble_x(300, 960, PRIMARY.work_area) == 810           # centred when there's room
