@@ -50,6 +50,7 @@ class SentinelWindow(QWidget):
         self._dragging = False
         self._menu_open = False
         self._click_through: bool | None = None
+        self._hovering = False
         self._last_window_rect = None
         self._config_mtime = self._mtime()
         self.tray: SentinelTray | None = None
@@ -132,10 +133,13 @@ class SentinelWindow(QWidget):
             self.tray.refresh(frame.badge_count)
 
     def _update_hit_test(self, cursor: Point) -> None:
+        near_orb = cursor.distance(self._orb_global()) <= self.size_px / 2 * 1.15
+        if near_orb and not self._hovering:
+            self.behavior.hover()  # hovering shows a waiting message, even while quiet
+        self._hovering = near_orb
         if self.behavior.settings.hologram:
             wanted = True
         else:
-            near_orb = cursor.distance(self._orb_global()) <= self.size_px / 2 * 1.15
             wanted = not (near_orb or self._dragging or self._menu_open or self._press is not None)
         if wanted != self._click_through:
             set_click_through(self._hwnd(), wanted)

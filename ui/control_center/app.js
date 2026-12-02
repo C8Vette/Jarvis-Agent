@@ -84,8 +84,8 @@ const render = () => {
   renderFolders(device.allowed_folders || []);
   renderVoiceProfiles(eleven.profiles || {}, eleven.active_voice || "");
   renderModes(device.assistant_modes || {});
-  // After a save, device.sentinel holds the freshly merged settings; on load it may be absent.
-  renderSentinel(device.sentinel || state.sentinel || {}, Boolean(state.sentinel_running));
+  // state.sentinel is always the server-cleaned copy; raw device.sentinel may hold hand-edited bad types.
+  renderSentinel(state.sentinel || {}, Boolean(state.sentinel_running));
   renderDashboard(state.dashboard || {});
   renderSystemStatus(state.system || {});
   renderLive(device, state.dashboard || {}, state.activity || []);
@@ -636,6 +636,9 @@ const readPermissions = () => {
 };
 
 const SENTINEL_CORNERS = ["top_left", "top_right", "bottom_left", "bottom_right"];
+// Spots can also be saved from the Sentinel's right-click menu while this page is open, so
+// only send the spots list when it was edited here; otherwise the server keeps the file's list.
+let sentinelSpotsEdited = false;
 
 const sentinelSpotRow = (spot = {}) => {
   const third = spot.corner ?? (spot.x ?? "");
@@ -686,6 +689,7 @@ const renderSentinel = (sentinel, running) => {
   defaultSpot.value = sentinel.default_stay_spot || "bottom_right";
 
   $("sentinelSpots").replaceChildren(...spots.map((spot) => sentinelSpotRow(spot)));
+  sentinelSpotsEdited = false;
   $("sentinelAreas").replaceChildren(...(sentinel.avoid_areas || []).map((area) => sentinelAreaRow(area)));
 };
 
@@ -718,7 +722,7 @@ const readSentinel = () => {
     .map((item) => [...item.querySelectorAll("input")].map((input) => toInt(input.value)))
     .filter((area) => area.every((value) => value !== null));
 
-  return {
+  const payload = {
     enabled: boolValue("sentinelEnabled"),
     start_mode: $("sentinelStartMode").value,
     size: toInt($("sentinelSize").value) ?? 120,
@@ -737,6 +741,10 @@ const readSentinel = () => {
     quiet_start: $("sentinelQuietStart").value || "22:00",
     quiet_end: $("sentinelQuietEnd").value || "07:00",
   };
+  if (!sentinelSpotsEdited) {
+    delete payload.saved_spots;
+  }
+  return payload;
 };
 
 const sendSentinelTest = async (important) => {
@@ -758,6 +766,9 @@ const saveDevice = async (payload) => {
     body: JSON.stringify(payload),
   });
   state.device = result.device;
+  if (payload.sentinel && result.device.sentinel) {
+    state.sentinel = result.device.sentinel;
+  }
   render();
   setStatus("Saved");
 };
@@ -890,7 +901,14 @@ document.addEventListener("DOMContentLoaded", () => {
   $("saveSentinel").addEventListener("click", () => {
     saveDevice({ sentinel: readSentinel() }).catch((error) => setStatus(error.message, true));
   });
-  $("addSentinelSpot").addEventListener("click", () => $("sentinelSpots").append(sentinelSpotRow()));
+  $("addSentinelSpot").addEventListener("click", () => {
+    sentinelSpotsEdited = true;
+    $("sentinelSpots").append(sentinelSpotRow());
+  });
+  $("sentinelSpots").addEventListener("input", () => { sentinelSpotsEdited = true; });
+  $("sentinelSpots").addEventListener("click", (event) => {
+    if (event.target.closest(".remove")) sentinelSpotsEdited = true;
+  });
   $("addSentinelArea").addEventListener("click", () => $("sentinelAreas").append(sentinelAreaRow()));
   $("sentinelTestImportant").addEventListener("click", () => sendSentinelTest(true).catch((error) => setStatus(error.message, true)));
   $("sentinelTestOrdinary").addEventListener("click", () => sendSentinelTest(false).catch((error) => setStatus(error.message, true)));

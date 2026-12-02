@@ -93,6 +93,7 @@ class SentinelBehavior:
 
         self._bubble: Bubble | None = None
         self._bubble_left = 0.0
+        self._bubble_requested = False  # shown because Ethan clicked or hovered: ignores quiet
         self._bubble_queue: list[Bubble] = []
 
         self._fs_seen = FullscreenInfo()
@@ -127,9 +128,10 @@ class SentinelBehavior:
             or self.settings.in_quiet_hours(self.clock())
         )
 
-    def _show_bubble(self, bubble: Bubble) -> None:
+    def _show_bubble(self, bubble: Bubble, requested: bool = False) -> None:
         self._bubble = bubble
         self._bubble_left = bubble.seconds
+        self._bubble_requested = requested
 
     def _visible(self) -> bool:
         return not self._hidden_by_user and self._fs_effect != "hidden"
@@ -205,7 +207,15 @@ class SentinelBehavior:
     def click(self) -> None:
         bubble = self.attention.click()
         if bubble is not None:
-            self._show_bubble(bubble)
+            self._show_bubble(bubble, requested=True)
+
+    def hover(self) -> None:
+        """Show the newest waiting message without clearing it (quiet or not)."""
+        if self._bubble is not None and self._bubble_requested:
+            return
+        bubble = self.attention.peek()
+        if bubble is not None:
+            self._show_bubble(bubble, requested=True)
 
     def dismiss(self) -> None:
         self.attention.dismiss()
@@ -240,10 +250,14 @@ class SentinelBehavior:
         self.center = on_screen(self.center)
         if self._stay_point is not None:
             self._stay_point = on_screen(self._stay_point)
+        if self._remembered is not None and self._remembered[1] is not None:
+            self._remembered = (self._remembered[0], on_screen(self._remembered[1]))
         if self._warp is not None:
             self._warp = None
             if self.mode is Mode.STAY and self._stay_point is not None:
                 self.center = self._stay_point
+        if self._fs_effect == "quiet":
+            self._start_warp(self._fullscreen_point(self._fs_committed))
         self.wanderer.reset()
 
     def handle_event(self, event: dict, now: float) -> None:
@@ -335,7 +349,7 @@ class SentinelBehavior:
         quiet = self._quiet_now()
         if self._was_quiet and not quiet:
             self._bubble_queue.extend(self.attention.end_quiet())
-        if quiet and self._bubble is not None and not self._bubble.amber:
+        if quiet and self._bubble is not None and not self._bubble.amber and not self._bubble_requested:
             self._bubble = None
         self._was_quiet = quiet
 
@@ -368,6 +382,7 @@ class SentinelBehavior:
             self._bubble_left -= dt
             if self._bubble_left <= 0:
                 self._bubble = None
+                self._bubble_requested = False
         if self._bubble is None and self._bubble_queue and not quiet:
             self._show_bubble(self._bubble_queue.pop(0))
 
@@ -379,7 +394,7 @@ class SentinelBehavior:
         else:
             look = "idle"
 
-        bubble = self._voice_bubble or (None if quiet else self._bubble)
+        bubble = self._voice_bubble or (self._bubble if (not quiet or self._bubble_requested) else None)
         if not visible:
             bubble = None
 

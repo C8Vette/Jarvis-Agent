@@ -113,3 +113,27 @@ def test_handle_event_dispatch():
     b.handle_event({"kind": "command", "name": "go", "target": "top_right"}, now=0.2); assert b.mode is Mode.STAY
     b.handle_event({"kind": "attention", "message": "hi", "important": True}, now=0.3); assert b.waiting_messages() == ["hi"]
     b.handle_event({"kind": "mystery"}, now=0.4)  # ignored, no exception
+
+
+def test_click_while_quiet_shows_the_message():
+    b = make(); b.set_fullscreen(FS0, now=0.0); _, now = run(b, 2.0)
+    b.add_attention("Claude needs your OK", important=True)
+    b.click(); f = b.tick(now + 0.03, 0.03, FAR)
+    assert f.bubble is not None and f.bubble.text == "Claude needs your OK"
+
+
+def test_hover_while_quiet_shows_message_without_clearing_it():
+    b = make(); b.set_fullscreen(FS0, now=0.0); _, now = run(b, 2.0)
+    b.add_attention("Claude needs your OK", important=True)
+    b.hover(); f = b.tick(now + 0.03, 0.03, FAR)
+    assert f.bubble.text == "Claude needs your OK" and f.look == "alert" and b.attention.waiting_count == 1
+
+
+def test_monitor_unplugged_during_fullscreen_restores_on_screen():
+    b = make(); b.drop_at(Point(3000, 500)); _, now = run(b, 0.1)
+    b.set_fullscreen(FS0, now=now); _, now = run(b, 2.0, start=now)
+    b.update_monitors([PRIMARY])
+    f = b.tick(now + 0.03, 0.03, FAR)
+    assert PRIMARY.work_area.contains(f.center) and f.quiet
+    b.set_fullscreen(NONE, now=now); frames, _ = run(b, 2.0, start=now)
+    assert PRIMARY.work_area.contains(frames[-1].center)

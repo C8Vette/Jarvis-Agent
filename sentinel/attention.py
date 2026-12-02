@@ -37,6 +37,11 @@ class AttentionQueue:
         message = self._waiting.pop()
         return Bubble(message, IMPORTANT_SECONDS, True, len(self._waiting))
 
+    def peek(self) -> Bubble | None:
+        if not self._waiting:
+            return None
+        return Bubble(self._waiting[-1], IMPORTANT_SECONDS, True, len(self._waiting) - 1)
+
     def dismiss(self) -> None:
         if self._waiting:
             self._waiting.pop()

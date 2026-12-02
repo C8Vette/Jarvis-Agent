@@ -41,3 +41,13 @@ def test_commands_when_not_running(monkeypatch):
     started = []
     monkeypatch.setattr(sentinel_skill.subprocess, "Popen", lambda *a, **k: started.append(a))
     assert sentinel_skill.sentinel_show("") == "Here I am, sir." and started
+
+
+def test_go_to_your_corner_end_to_end(monkeypatch):
+    sent = []
+    monkeypatch.setattr(sentinel_skill, "load_sentinel_settings", lambda *a: S)
+    monkeypatch.setattr(sentinel_skill, "is_running", lambda *a, **k: True)
+    monkeypatch.setattr(sentinel_skill, "send_command", lambda name, target="": sent.append((name, target)) or True)
+    assert router.route_command("go to your corner", allow_llm=False) == "On my way to my corner, sir."
+    assert sentinel_skill.sentinel_go("default") == "On my way to my corner, sir."
+    assert sent == [("go", "default"), ("go", "default")]

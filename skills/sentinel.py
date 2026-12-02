@@ -19,6 +19,9 @@ _HORIZONTAL = {"left", "right"}
 
 
 def normalize_spot(phrase: str, settings: SentinelSettings) -> str | None:
+    exact = str(phrase).strip().lower()
+    if exact == "default" or exact in CORNERS:
+        return exact
     text = re.sub(r"[^\w\s]", " ", str(phrase).lower()).replace("_", " ")
     words = text.split()
     if not words:
