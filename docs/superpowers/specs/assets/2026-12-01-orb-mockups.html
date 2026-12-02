@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sentinel orb mockups</title>
+<style>body{margin:0;padding:24px;background:#1d1d1f;color:#eee;font-family:system-ui,sans-serif}.card{background:#2d2d2f;border:1px solid #444;border-radius:10px;overflow:hidden;cursor:pointer}.card.selected{outline:2px solid #0e7fa6}.card-body{padding:12px 16px}.card-body h3{margin:0 0 6px}.card-body p{margin:0;font-size:13px;opacity:.8}.subtitle{opacity:.75}</style>
+<script>function toggleSelect(el){el.classList.toggle("selected")}</script></head><body>
+<style>
+  .orb-stage{position:relative;width:100%;aspect-ratio:16/10;background:radial-gradient(ellipse at 30% 20%,#17233a 0%,#0a0f1a 60%,#05070c 100%);overflow:hidden}
+  .orb-stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+  .orb-stage .bubble{position:absolute;left:50%;bottom:7%;transform:translateX(-50%);width:max-content;max-width:86%;font:500 12px/1.35 system-ui,sans-serif;color:#d9f6ff;background:rgba(8,28,42,.78);border:1px solid rgba(79,216,255,.35);padding:6px 10px;border-radius:8px;opacity:0;transition:opacity .35s,border-color .35s,color .35s;text-align:center;pointer-events:none}
+  .orb-stage .bubble.show{opacity:1}
+  .orb-stage .bubble.alert{border-color:rgba(255,176,59,.55);color:#ffe7c2;background:rgba(40,24,6,.8)}
+  .state-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 18px}
+  .state-bar .lbl{font-size:13px;opacity:.7;margin-right:4px}
+  .state-bar button{font:500 13px system-ui,sans-serif;padding:6px 12px;border-radius:999px;border:1px solid var(--border,#888);background:var(--bg-secondary,#fff);color:inherit;cursor:pointer}
+  .state-bar button.on{background:#0e7fa6;border-color:#0e7fa6;color:#fff}
+  .orb-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+  .orb-cards .card .card-image{aspect-ratio:auto;display:block;padding:0}
+  .note{font-size:13px;opacity:.7;margin-top:14px}
+</style>
+
+<h2>How should Jarvis's orb feel alive?</h2>
+<p class="subtitle">Four rough directions. The buttons switch what he's doing (it cycles on its own to start). Move your mouse over an orb and it will turn toward you. Click a card to mark a favourite, or more than one if you'd mix them.</p>
+
+<div class="state-bar" id="stateBar">
+  <span class="lbl">He's…</span>
+  <button data-s="cycle" class="on">Cycling</button>
+  <button data-s="idle">Idle</button>
+  <button data-s="listening">Listening</button>
+  <button data-s="thinking">Thinking</button>
+  <button data-s="speaking">Speaking</button>
+  <button data-s="alert">Needs you</button>
+</div>
+
+<div class="cards orb-cards" data-multiselect>
+  <div class="card" data-choice="core" onclick="toggleSelect(this)">
+    <div class="card-image"><div class="orb-stage" data-kind="core"><canvas></canvas><div class="bubble"></div></div></div>
+    <div class="card-body"><h3>A · Arc Core</h3><p>A bright core inside rotating HUD rings. The core leans toward you, and the rings spin up when he thinks and pulse when he talks.</p></div>
+  </div>
+  <div class="card" data-choice="plasma" onclick="toggleSelect(this)">
+    <div class="card-image"><div class="orb-stage" data-kind="plasma"><canvas></canvas><div class="bubble"></div></div></div>
+    <div class="card-body"><h3>B · Plasma</h3><p>Liquid light that never sits still. It ripples with his voice and churns when he's working something out. The softest and least robotic of the four.</p></div>
+  </div>
+  <div class="card" data-choice="swarm" onclick="toggleSelect(this)">
+    <div class="card-image"><div class="orb-stage" data-kind="swarm"><canvas></canvas><div class="bubble"></div></div></div>
+    <div class="card-body"><h3>C · Swarm</h3><p>A sphere made of hundreds of points. It scatters into orbit to think, sends waves through itself to speak, and pulls in tight to listen.</p></div>
+  </div>
+  <div class="card" data-choice="sentinel" onclick="toggleSelect(this)">
+    <div class="card-image"><div class="orb-stage" data-kind="sentinel"><canvas></canvas><div class="bubble"></div></div></div>
+    <div class="card-body"><h3>D · Sentinel</h3><p>A wireframe sphere with an eye that follows your cursor and blinks now and then. The nodes fire while he thinks. The most obviously aware of the four.</p></div>
+  </div>
+</div>
+
+<p class="note">These are quick sketches. The real one would float on your actual desktop with no box around it, and clicks would pass through it when you want them to.</p>
+
+<script>
+(function(){
+  const STATES = {
+    idle:      {energy:.25, speed:.45, spread:0, tight:0, alert:0},
+    listening: {energy:.45, speed:.6,  spread:0, tight:1, alert:0},
+    thinking:  {energy:.55, speed:2.2, spread:1, tight:0, alert:0},
+    speaking:  {energy:.8,  speed:.8,  spread:0, tight:0, alert:0},
+    alert:     {energy:.6,  speed:.7,  spread:0, tight:0, alert:1}
+  };
+  const LINES = {
+    idle: '',
+    listening: 'Listening…',
+    thinking: 'Working on it…',
+    speaking: "Good evening, sir. Your stats essay is due Thursday. Shall we start on the outline?",
+    alert: 'Sir, Claude needs your OK in the budget-app project.'
+  };
+  const ORDER = ['idle','listening','thinking','speaking','alert'];
+  let mode = 'cycle', state = 'idle', cycleT = 0;
+  const cur = Object.assign({}, STATES.idle);
+
+  const bar = document.getElementById('stateBar');
+  bar.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    mode = b.dataset.s;
+    bar.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+    if (mode !== 'cycle') setState(mode); else { cycleT = 0; setState('idle'); }
+  });
+  function setState(s){
+    state = s;
+    document.querySelectorAll('.orb-stage .bubble').forEach(el => {
+      el.textContent = LINES[s];
+      el.classList.toggle('show', !!LINES[s]);
+      el.classList.toggle('alert', s === 'alert');
+    });
+  }
+
+  const CYAN = [79,216,255], AMBER = [255,176,59];
+  function col(a, boost){
+    const k = cur.alert, w = boost||0;
+    const r = CYAN[0]+(AMBER[0]-CYAN[0])*k, g = CYAN[1]+(AMBER[1]-CYAN[1])*k, b = CYAN[2]+(AMBER[2]-CYAN[2])*k;
+    return `rgba(${Math.round(r+(255-r)*w)},${Math.round(g+(255-g)*w)},${Math.round(b+(255-b)*w)},${a})`;
+  }
+  function voice(t){
+    if (state !== 'speaking') return 0;
+    const syl = Math.abs(Math.sin(t*9.0)*Math.sin(t*3.1+1.0))*0.85 + Math.abs(Math.sin(t*17.0))*0.15;
+    const phrase = Math.sin(t*1.3) > -0.55 ? 1 : 0.1;
+    return syl*phrase;
+  }
+
+  function fib(n){
+    const pts = [], ga = Math.PI*(3-Math.sqrt(5));
+    for (let i=0;i<n;i++){
+      const y = 1 - (i/(n-1))*2, r = Math.sqrt(1-y*y), th = ga*i;
+      pts.push({x:Math.cos(th)*r, y, z:Math.sin(th)*r, s:Math.random()});
+    }
+    return pts;
+  }
+  function rot(p, ay, ax){
+    const cy=Math.cos(ay), sy=Math.sin(ay), cx=Math.cos(ax), sx=Math.sin(ax);
+    let x = p.x*cy + p.z*sy, z = -p.x*sy + p.z*cy, y = p.y;
+    const y2 = y*cx - z*sx, z2 = y*sx + z*cx;
+    return {x, y:y2, z:z2};
+  }
+
+  const SWARM = fib(520);
+  const LAT = fib(84), EDGES = [];
+  for (let i=0;i<LAT.length;i++) for (let j=i+1;j<LAT.length;j++){
+    const a=LAT[i], b=LAT[j], d=Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
+    if (d < 0.42) EDGES.push([i,j]);
+  }
+
+  const stages = [...document.querySelectorAll('.orb-stage')].map((el, idx) => {
+    const cv = el.querySelector('canvas'), ctx = cv.getContext('2d');
+    const st = {el, cv, ctx, idx, kind: el.dataset.kind, w:0, h:0, dpr:1,
+      mouse:{x:0,y:0,in:false}, gaze:{x:0,y:0}, spin:0, blink:0, nextBlink: 2+Math.random()*4};
+    el.addEventListener('mousemove', e => { const r = el.getBoundingClientRect(); st.mouse.x=(e.clientX-r.left)*st.dpr; st.mouse.y=(e.clientY-r.top)*st.dpr; st.mouse.in=true; });
+    el.addEventListener('mouseleave', () => st.mouse.in=false);
+    return st;
+  });
+  function resize(){
+    stages.forEach(s => {
+      s.dpr = Math.min(window.devicePixelRatio||1, 2);
+      s.w = s.cv.width = Math.max(1, s.el.clientWidth*s.dpr);
+      s.h = s.cv.height = Math.max(1, s.el.clientHeight*s.dpr);
+    });
+  }
+  window.addEventListener('resize', resize); resize();
+
+  let last = performance.now();
+  function frame(now){
+    const dt = Math.min(0.05, (now-last)/1000); last = now;
+    const t = now/1000;
+    if (mode === 'cycle'){ cycleT += dt; const i = Math.floor(cycleT/3.2) % ORDER.length; if (ORDER[i] !== state) setState(ORDER[i]); }
+    const tgt = STATES[state];
+    for (const k in cur) cur[k] += (tgt[k]-cur[k]) * Math.min(1, dt*3);
+    const v = voice(t);
+    stages.forEach(s => draw(s, t, dt, v));
+    requestAnimationFrame(frame);
+  }
+
+  function draw(s, t, dt, v){
+    const {ctx, w, h} = s;
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.clearRect(0,0,w,h);
+    const cx0 = w/2, cy0 = h*0.44;
+    let gx, gy;
+    if (s.mouse.in){ gx = (s.mouse.x-cx0)/(w/2); gy = (s.mouse.y-cy0)/(h/2); const L=Math.hypot(gx,gy); if (L>1){gx/=L;gy/=L;} }
+    else { gx = Math.sin(t*0.37+s.idx*1.7)*0.45; gy = Math.sin(t*0.23+s.idx*2.3)*0.25; }
+    s.gaze.x += (gx-s.gaze.x)*Math.min(1,dt*3); s.gaze.y += (gy-s.gaze.y)*Math.min(1,dt*3);
+    s.spin += dt*cur.speed;
+    const bob = Math.sin(t*0.9+s.idx)*h*0.012 - cur.alert*Math.abs(Math.sin(t*3))*h*0.02;
+    const cx = cx0 + s.gaze.x*w*0.03, cy = cy0 + s.gaze.y*h*0.03 + bob;
+    const R = Math.min(w,h)*0.24*(1 + 0.035*Math.sin(t*1.3) + v*0.06 - cur.tight*0.1);
+
+    // ambient glow shared by all
+    ctx.globalCompositeOperation = 'lighter';
+    const glow = ctx.createRadialGradient(cx,cy,0,cx,cy,R*2.4);
+    glow.addColorStop(0, col(0.22+cur.energy*0.15+v*0.15)); glow.addColorStop(1, col(0));
+    ctx.fillStyle = glow; ctx.fillRect(0,0,w,h);
+
+    if (cur.tight > 0.05){ // listening ripple, inward
+      for (let k=0;k<2;k++){
+        const p = ((t*0.8 + k*0.5) % 1);
+        ctx.strokeStyle = col(0.35*cur.tight*p); ctx.lineWidth = 1.5*s.dpr;
+        ctx.beginPath(); ctx.arc(cx,cy,R*(1.9-0.9*p),0,Math.PI*2); ctx.stroke();
+      }
+    }
+
+    if (s.kind === 'core') drawCore(s, ctx, cx, cy, R, t, v);
+    else if (s.kind === 'plasma') drawPlasma(s, ctx, cx, cy, R, t, v);
+    else if (s.kind === 'swarm') drawSwarm(s, ctx, cx, cy, R, t, v);
+    else drawSentinel(s, ctx, cx, cy, R, t, v, dt);
+  }
+
+  function drawCore(s, ctx, cx, cy, R, t, v){
+    const d = s.dpr;
+    for (let i=0;i<3;i++){
+      const rr = R*(0.72+i*0.2), dir = i%2 ? -1 : 1, a0 = s.spin*dir*(0.7+i*0.35);
+      const segs = [3,4,2][i];
+      ctx.lineWidth = (2.2 - i*0.4)*d;
+      ctx.strokeStyle = col(0.55+cur.energy*0.3 - i*0.1);
+      for (let k=0;k<segs;k++){
+        const st = a0 + k*Math.PI*2/segs;
+        ctx.beginPath(); ctx.arc(cx,cy,rr,st,st+Math.PI*2/segs*0.62); ctx.stroke();
+      }
+    }
+    const rt = R*1.18;
+    for (let k=0;k<60;k++){
+      const a = k/60*Math.PI*2 - s.spin*0.15;
+      const lvl = 0.15 + v*0.85*Math.max(0, Math.sin(k*0.9 + t*14));
+      ctx.strokeStyle = col(0.2+lvl*0.6); ctx.lineWidth = 1.2*d;
+      const l = R*(0.04 + lvl*0.08);
+      ctx.beginPath(); ctx.moveTo(cx+Math.cos(a)*rt, cy+Math.sin(a)*rt); ctx.lineTo(cx+Math.cos(a)*(rt+l), cy+Math.sin(a)*(rt+l)); ctx.stroke();
+    }
+    const ox = cx + s.gaze.x*R*0.22, oy = cy + s.gaze.y*R*0.22;
+    const cr = R*0.42*(1+v*0.35+cur.energy*0.05);
+    const g = ctx.createRadialGradient(ox,oy,0,ox,oy,cr);
+    g.addColorStop(0,'rgba(255,255,255,.95)'); g.addColorStop(0.35,col(0.9,0.3)); g.addColorStop(1,col(0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ox,oy,cr,0,Math.PI*2); ctx.fill();
+  }
+
+  function blobPath(ctx, cx, cy, r, amp, t, ph){
+    ctx.beginPath();
+    for (let i=0;i<=96;i++){
+      const th = i/96*Math.PI*2;
+      const k = 1 + amp*(Math.sin(3*th + t*1.1 + ph)*0.5 + Math.sin(5*th - t*1.7 + ph*2)*0.3 + Math.sin(2*th + t*0.6 + ph*3)*0.25);
+      const x = cx + Math.cos(th)*r*k, y = cy + Math.sin(th)*r*k;
+      i ? ctx.lineTo(x,y) : ctx.moveTo(x,y);
+    }
+    ctx.closePath();
+  }
+  function drawPlasma(s, ctx, cx, cy, R, t, v){
+    const amp = 0.05 + cur.energy*0.06 + v*0.16 + cur.spread*0.08;
+    const tt = s.spin*1.4 + t*0.3;
+    for (let k=0;k<3;k++){
+      const r = R*(1.0 - k*0.14);
+      const g = ctx.createRadialGradient(cx,cy,r*0.1,cx,cy,r*1.2);
+      g.addColorStop(0, col(0.35, 0.2)); g.addColorStop(0.7, col(0.18)); g.addColorStop(1, col(0));
+      ctx.fillStyle = g;
+      blobPath(ctx, cx, cy, r, amp*(1+k*0.4), tt*(1+k*0.25), k*2.1);
+      ctx.fill();
+    }
+    ctx.lineWidth = 1.5*s.dpr; ctx.strokeStyle = col(0.5+v*0.4, 0.2);
+    blobPath(ctx, cx, cy, R*1.02, amp, tt, 0.5); ctx.stroke();
+    const ox = cx + s.gaze.x*R*0.3, oy = cy + s.gaze.y*R*0.3;
+    const hg = ctx.createRadialGradient(ox,oy,0,ox,oy,R*0.45*(1+v*0.3));
+    hg.addColorStop(0,'rgba(255,255,255,.75)'); hg.addColorStop(1,col(0));
+    ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(ox,oy,R*0.5,0,Math.PI*2); ctx.fill();
+  }
+
+  function drawSwarm(s, ctx, cx, cy, R, t, v){
+    const ay = s.spin*0.6 + s.gaze.x*0.9, ax = 0.35 + s.gaze.y*0.6;
+    for (const p of SWARM){
+      const q = rot(p, ay, ax);
+      let rr = R*(1 + cur.spread*(0.25 + 0.55*Math.abs(Math.sin(p.s*40 + t*1.6))));
+      rr *= 1 + v*0.16*Math.sin(q.y*9 - t*12);
+      rr *= 1 + Math.sin(p.s*90 + t*2)*0.02;
+      const x = cx + q.x*rr, y = cy + q.y*rr;
+      const depth = (q.z+1)/2;
+      ctx.fillStyle = col(0.15 + depth*0.75, depth*0.35);
+      const sz = (0.6 + depth*1.6)*s.dpr;
+      ctx.fillRect(x-sz/2, y-sz/2, sz, sz);
+    }
+    const g = ctx.createRadialGradient(cx,cy,0,cx,cy,R*0.5);
+    g.addColorStop(0, col(0.35+v*0.4, 0.4)); g.addColorStop(1, col(0));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx,cy,R*0.5,0,Math.PI*2); ctx.fill();
+  }
+
+  function drawSentinel(s, ctx, cx, cy, R, t, v, dt){
+    const ay = s.spin*0.5, ax = 0.3;
+    const P = LAT.map(p => rot(p, ay, ax));
+    ctx.lineWidth = 1*s.dpr;
+    for (const [i,j] of EDGES){
+      const a=P[i], b=P[j], depth=((a.z+b.z)/2+1)/2;
+      ctx.strokeStyle = col(0.06 + depth*0.35);
+      ctx.beginPath(); ctx.moveTo(cx+a.x*R, cy+a.y*R); ctx.lineTo(cx+b.x*R, cy+b.y*R); ctx.stroke();
+    }
+    P.forEach((q,i) => {
+      const depth=(q.z+1)/2;
+      const fire = cur.spread * Math.max(0, Math.sin(LAT[i].s*50 + t*6)) ** 8;
+      const r = (1.2 + depth*1.4 + fire*3)*s.dpr;
+      ctx.fillStyle = col(0.2 + depth*0.6 + fire*0.4, fire*0.6);
+      ctx.beginPath(); ctx.arc(cx+q.x*R, cy+q.y*R, r, 0, Math.PI*2); ctx.fill();
+    });
+    s.nextBlink -= dt;
+    if (s.nextBlink <= 0){ s.blink = 1; s.nextBlink = 2.5 + Math.random()*4.5; }
+    s.blink = Math.max(0, s.blink - dt*6);
+    const open = 1 - Math.sin(s.blink*Math.PI);
+    const ex = cx + s.gaze.x*R*0.5, ey = cy + s.gaze.y*R*0.5;
+    const er = R*0.26;
+    ctx.save(); ctx.translate(ex,ey); ctx.scale(1, Math.max(0.06, open));
+    const eg = ctx.createRadialGradient(0,0,0,0,0,er*1.6);
+    eg.addColorStop(0, col(0.55, 0.2)); eg.addColorStop(1, col(0));
+    ctx.fillStyle = eg; ctx.beginPath(); ctx.arc(0,0,er*1.6,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle = col(0.85, 0.3); ctx.lineWidth = 2*s.dpr;
+    ctx.beginPath(); ctx.arc(0,0,er,0,Math.PI*2); ctx.stroke();
+    ctx.lineWidth = 1*s.dpr; ctx.strokeStyle = col(0.4);
+    ctx.beginPath(); ctx.arc(0,0,er*0.7, s.spin*2, s.spin*2+Math.PI*1.3); ctx.stroke();
+    const pr = er*(0.32 + v*0.25 - cur.tight*0.08);
+    const pg = ctx.createRadialGradient(0,0,0,0,0,pr);
+    pg.addColorStop(0,'rgba(255,255,255,.95)'); pg.addColorStop(1,col(0.6,0.3));
+    ctx.fillStyle = pg; ctx.beginPath(); ctx.arc(0,0,pr,0,Math.PI*2); ctx.fill();
+    ctx.restore();
+  }
+
+  setState('idle');
+  requestAnimationFrame(frame);
+})();
+</script>
+
+</body></html>
