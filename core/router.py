@@ -23,6 +23,14 @@ from skills.projects import add_project, list_projects, set_project_next_action,
 from skills.reminders import add_reminder, complete_reminder, list_reminders
 from skills.gmail import gmail_connect, gmail_digest, gmail_status
 from skills.operator import cancel_operator_job, create_operator_job, list_operator_jobs, operator_status
+from skills.sentinel import (
+    sentinel_go,
+    sentinel_hide,
+    sentinel_show,
+    sentinel_stay,
+    sentinel_wander,
+    spot_from_phrase,
+)
 
 # Exact phrases that map straight to a known folder.
 _FOLDER_PHRASES = {
@@ -199,6 +207,11 @@ def _dispatch_action(action: str, target: str, command: str) -> str:
         "list_operator_jobs": list_operator_jobs,
         "operator_status": operator_status,
         "cancel_operator_job": cancel_operator_job,
+        "sentinel_go": sentinel_go,
+        "sentinel_stay": sentinel_stay,
+        "sentinel_wander": sentinel_wander,
+        "sentinel_hide": sentinel_hide,
+        "sentinel_show": sentinel_show,
     }
 
     handler = handlers.get(action)
@@ -209,12 +222,38 @@ def _dispatch_action(action: str, target: str, command: str) -> str:
     return _execute_action(action, target, command, handler)
 
 
+_SENTINEL_PHRASES = {
+    "sentinel_stay": {"stay there", "stay here", "stay put"},
+    "sentinel_wander": {"you can wander", "go wander", "wander", "roam"},
+    "sentinel_hide": {"hide", "hide yourself"},
+    "sentinel_show": {"come back", "show yourself"},
+}
+
+
+def _route_sentinel(text: str, command: str) -> str | None:
+    text = text.rstrip(".!?, ")
+    for action, phrases in _SENTINEL_PHRASES.items():
+        if text in phrases:
+            return _dispatch_action(action, "", command)
+    match = re.match(r"^(?:go|move|warp)(?: over)? to (.+)$", text)
+    if match:
+        spot = spot_from_phrase(match.group(1))
+        if spot is not None:
+            return _dispatch_action("sentinel_go", spot, command)
+    return None
+
+
 def _local_route(text: str, command: str):
     """Deterministic, no-API routing. All branches here are auto_allow opens.
     Returns a result string, or None to fall through to the LLM router."""
     # 1) Known folders
     if text in _FOLDER_PHRASES:
         return _dispatch_action("open_folder", _FOLDER_PHRASES[text], command)
+
+    # 1a) Sentinel body - before the open verbs so "go to the top right" isn't read as a site
+    sentinel = _route_sentinel(text, command)
+    if sentinel is not None:
+        return sentinel
 
     # 1b) Personal operating loop
     if text in {

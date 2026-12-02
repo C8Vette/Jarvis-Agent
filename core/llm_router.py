@@ -52,6 +52,11 @@ Available actions:
 - list_operator_jobs
 - operator_status
 - cancel_operator_job
+- sentinel_go
+- sentinel_stay
+- sentinel_wander
+- sentinel_hide
+- sentinel_show
 - unknown
 
 Rules:
@@ -87,6 +92,11 @@ Rules:
 - Choose list_operator_jobs when the user asks what supervised jobs or operator tasks exist.
 - Choose operator_status when the user asks for the status of a supervised job.
 - Choose cancel_operator_job when the user asks to cancel or stop a supervised job.
+- The Sentinel is Jarvis's on-screen body (a floating eye). Choose sentinel_go when the user asks him to move or go to a screen corner or a named spot; put the spot in target (for example "top_right", "bottom_left", "default", or the spot's name).
+- Choose sentinel_stay when the user asks him to stay where he is.
+- Choose sentinel_wander when the user lets him roam or wander again.
+- Choose sentinel_hide when the user asks him to hide or get out of sight.
+- Choose sentinel_show when the user asks him to come back, show himself, or appear.
 - If unsure, use unknown.
 
 JSON format:

@@ -159,7 +159,38 @@ ACTION_REGISTRY: dict[str, ActionDefinition] = {
         description="Cancel a supervised local operator job.",
         default_policy=AUTO_ALLOW,
         risk="local_memory_write",
-    ),    "open_app": ActionDefinition(
+    ),
+    "sentinel_go": ActionDefinition(
+        name="sentinel_go",
+        description="Send the Sentinel to a corner or saved spot and keep him there.",
+        default_policy=AUTO_ALLOW,
+        risk="ui_presence",
+    ),
+    "sentinel_stay": ActionDefinition(
+        name="sentinel_stay",
+        description="Keep the Sentinel where he is.",
+        default_policy=AUTO_ALLOW,
+        risk="ui_presence",
+    ),
+    "sentinel_wander": ActionDefinition(
+        name="sentinel_wander",
+        description="Let the Sentinel wander the desktop.",
+        default_policy=AUTO_ALLOW,
+        risk="ui_presence",
+    ),
+    "sentinel_hide": ActionDefinition(
+        name="sentinel_hide",
+        description="Hide the Sentinel.",
+        default_policy=AUTO_ALLOW,
+        risk="ui_presence",
+    ),
+    "sentinel_show": ActionDefinition(
+        name="sentinel_show",
+        description="Show the Sentinel, starting him if he isn't running.",
+        default_policy=AUTO_ALLOW,
+        risk="ui_presence",
+    ),
+    "open_app": ActionDefinition(
         name="open_app",
         description="Launch a configured local application.",
         default_policy=AUTO_ALLOW,

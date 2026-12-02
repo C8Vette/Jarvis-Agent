@@ -29,6 +29,11 @@ auto_allow:
   - list_operator_jobs
   - operator_status
   - cancel_operator_job
+  - sentinel_go
+  - sentinel_stay
+  - sentinel_wander
+  - sentinel_hide
+  - sentinel_show
 
 require_confirmation:
   - run_terminal
