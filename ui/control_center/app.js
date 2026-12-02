@@ -84,6 +84,8 @@ const render = () => {
   renderFolders(device.allowed_folders || []);
   renderVoiceProfiles(eleven.profiles || {}, eleven.active_voice || "");
   renderModes(device.assistant_modes || {});
+  // After a save, device.sentinel holds the freshly merged settings; on load it may be absent.
+  renderSentinel(device.sentinel || state.sentinel || {}, Boolean(state.sentinel_running));
   renderDashboard(state.dashboard || {});
   renderSystemStatus(state.system || {});
   renderLive(device, state.dashboard || {}, state.activity || []);
@@ -633,6 +635,122 @@ const readPermissions = () => {
   return result;
 };
 
+const SENTINEL_CORNERS = ["top_left", "top_right", "bottom_left", "bottom_right"];
+
+const sentinelSpotRow = (spot = {}) => {
+  const third = spot.corner ?? (spot.x ?? "");
+  return row([
+    { value: spot.name ?? "", placeholder: "Name", ariaLabel: "Spot name" },
+    { value: spot.monitor ?? "", placeholder: "Monitor", ariaLabel: "Spot monitor" },
+    { value: third, placeholder: "Corner or x", ariaLabel: "Spot corner or x" },
+    { value: spot.corner ? "" : (spot.y ?? ""), placeholder: "y", ariaLabel: "Spot y" },
+  ]);
+};
+
+const sentinelAreaRow = (area = ["", "", "", ""]) => row([
+  { value: area[0], placeholder: "x", ariaLabel: "Area x" },
+  { value: area[1], placeholder: "y", ariaLabel: "Area y" },
+  { value: area[2], placeholder: "width", ariaLabel: "Area width" },
+  { value: area[3], placeholder: "height", ariaLabel: "Area height" },
+]);
+
+const renderSentinel = (sentinel, running) => {
+  const status = $("sentinelRunning");
+  status.textContent = running ? "Running" : "Not running";
+  status.classList.toggle("on", running);
+
+  $("sentinelEnabled").checked = Boolean(sentinel.enabled ?? true);
+  $("sentinelStartMode").value = sentinel.start_mode || "wander";
+  $("sentinelSize").value = sentinel.size ?? 120;
+  $("sentinelSpeed").value = sentinel.wander_speed || "normal";
+  $("sentinelRestlessness").value = sentinel.restlessness || "medium";
+  $("sentinelMonitors").value = Array.isArray(sentinel.monitors) ? sentinel.monitors.join(",") : "all";
+  $("sentinelEyeFollows").checked = Boolean(sentinel.eye_follows_cursor ?? true);
+  $("sentinelHologram").checked = Boolean(sentinel.hologram);
+  $("sentinelFsBehavior").value = sentinel.fullscreen_behavior || "warp_quiet";
+  $("sentinelFsMonitor").value = sentinel.fullscreen_monitor ?? "auto";
+  $("sentinelFsCorner").value = sentinel.fullscreen_corner || "bottom_right";
+  $("sentinelQuietHours").checked = Boolean(sentinel.quiet_hours_enabled);
+  $("sentinelQuietStart").value = sentinel.quiet_start || "22:00";
+  $("sentinelQuietEnd").value = sentinel.quiet_end || "07:00";
+
+  const spots = sentinel.saved_spots || [];
+  const defaultSpot = $("sentinelDefaultSpot");
+  defaultSpot.replaceChildren();
+  [...SENTINEL_CORNERS, ...spots.map((spot) => spot.name)].forEach((name) => {
+    const option = document.createElement("option");
+    option.value = name;
+    option.textContent = name.replaceAll("_", " ");
+    defaultSpot.append(option);
+  });
+  defaultSpot.value = sentinel.default_stay_spot || "bottom_right";
+
+  $("sentinelSpots").replaceChildren(...spots.map((spot) => sentinelSpotRow(spot)));
+  $("sentinelAreas").replaceChildren(...(sentinel.avoid_areas || []).map((area) => sentinelAreaRow(area)));
+};
+
+const toInt = (text) => {
+  const value = Number.parseInt(String(text).trim(), 10);
+  return Number.isNaN(value) ? null : value;
+};
+
+const readSentinel = () => {
+  const monitorsText = $("sentinelMonitors").value.trim().toLowerCase();
+  const monitors = monitorsText === "" || monitorsText === "all"
+    ? "all"
+    : monitorsText.split(",").map(toInt).filter((value) => value !== null);
+  const fsMonitorText = $("sentinelFsMonitor").value.trim().toLowerCase();
+
+  const spots = [...$("sentinelSpots").querySelectorAll(".row")].map((item) => {
+    const [name, monitor, third, y] = [...item.querySelectorAll("input")].map((input) => input.value.trim());
+    const spot = { name };
+    if (monitor !== "") spot.monitor = toInt(monitor);
+    if (SENTINEL_CORNERS.includes(third.toLowerCase())) {
+      spot.corner = third.toLowerCase();
+    } else {
+      spot.x = toInt(third);
+      spot.y = toInt(y);
+    }
+    return spot;
+  }).filter((spot) => spot.name);
+
+  const areas = [...$("sentinelAreas").querySelectorAll(".row")]
+    .map((item) => [...item.querySelectorAll("input")].map((input) => toInt(input.value)))
+    .filter((area) => area.every((value) => value !== null));
+
+  return {
+    enabled: boolValue("sentinelEnabled"),
+    start_mode: $("sentinelStartMode").value,
+    size: toInt($("sentinelSize").value) ?? 120,
+    wander_speed: $("sentinelSpeed").value,
+    restlessness: $("sentinelRestlessness").value,
+    monitors,
+    eye_follows_cursor: boolValue("sentinelEyeFollows"),
+    hologram: boolValue("sentinelHologram"),
+    saved_spots: spots,
+    default_stay_spot: $("sentinelDefaultSpot").value,
+    fullscreen_behavior: $("sentinelFsBehavior").value,
+    fullscreen_monitor: fsMonitorText === "" || fsMonitorText === "auto" ? "auto" : (toInt(fsMonitorText) ?? "auto"),
+    fullscreen_corner: $("sentinelFsCorner").value,
+    avoid_areas: areas,
+    quiet_hours_enabled: boolValue("sentinelQuietHours"),
+    quiet_start: $("sentinelQuietStart").value || "22:00",
+    quiet_end: $("sentinelQuietEnd").value || "07:00",
+  };
+};
+
+const sendSentinelTest = async (important) => {
+  const result = await api("/api/sentinel/test-signal", {
+    method: "POST",
+    body: JSON.stringify({ important }),
+  });
+  if (result.ok) {
+    setStatus(important ? "Test signal sent" : "Ordinary test sent");
+  } else {
+    setStatus("The Sentinel isn't running.", true);
+  }
+};
+
 const saveDevice = async (payload) => {
   setStatus("Saving");
   const result = await api("/api/device", {
@@ -769,6 +887,13 @@ document.addEventListener("DOMContentLoaded", () => {
     { value: "", placeholder: "Folder path" },
   ])));
   $("addVoiceProfile").addEventListener("click", () => $("voiceProfilesList").append(voiceProfileRow()));
+  $("saveSentinel").addEventListener("click", () => {
+    saveDevice({ sentinel: readSentinel() }).catch((error) => setStatus(error.message, true));
+  });
+  $("addSentinelSpot").addEventListener("click", () => $("sentinelSpots").append(sentinelSpotRow()));
+  $("addSentinelArea").addEventListener("click", () => $("sentinelAreas").append(sentinelAreaRow()));
+  $("sentinelTestImportant").addEventListener("click", () => sendSentinelTest(true).catch((error) => setStatus(error.message, true)));
+  $("sentinelTestOrdinary").addEventListener("click", () => sendSentinelTest(false).catch((error) => setStatus(error.message, true)));
 
   loadState().catch((error) => setStatus(error.message, true));
 });

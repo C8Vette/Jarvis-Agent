@@ -667,6 +667,32 @@ button.remove:hover {
   align-items: center;
 }
 
+.quad .row {
+  grid-template-columns: repeat(4, minmax(70px, 1fr)) 38px;
+}
+
+.sentinel-hint {
+  margin: 0 0 10px;
+  color: var(--muted, #6b7280);
+  font-size: 13px;
+}
+
+.sentinel-running {
+  margin-left: auto;
+  margin-right: 12px;
+  font-size: 13px;
+}
+
+.sentinel-running.on {
+  color: #0e7a4f;
+}
+
+.sentinel-tests {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .wide .row {
   grid-template-columns: minmax(220px, 1fr) 38px;
 }

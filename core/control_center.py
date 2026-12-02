@@ -27,6 +27,8 @@ from core.config import (
     save_permissions,
 )
 from core.modes import merge_modes_config, mode_options
+from sentinel.link import is_running, send_attention
+from sentinel.settings import load_sentinel_settings, merge_sentinel_config, settings_to_dict
 from skills.dashboard import dashboard_state
 
 console = Console()
@@ -34,6 +36,7 @@ console = Console()
 UI_ROOT = ROOT / "ui" / "control_center"
 HOST = "127.0.0.1"
 CONTROL_LOG = ROOT / "data" / "logs" / "control-center.log"
+TEST_SIGNAL_MESSAGE = "Test signal, sir. This is how I'll get your attention."
 
 
 def run_control_center(port: int = 8765) -> None:
@@ -103,6 +106,10 @@ def _handler(token: str):
                     return
                 if parsed.path == "/api/permissions":
                     self._save_permissions(payload)
+                    return
+                if parsed.path == "/api/sentinel/test-signal":
+                    sent = send_attention(TEST_SIGNAL_MESSAGE, important=bool(payload.get("important", True)))
+                    self._send_json({"ok": bool(sent)})
                     return
             except ValueError as exc:
                 self._send_json({"error": str(exc)}, status=400)
@@ -186,6 +193,8 @@ def _state() -> dict:
             for name, definition in sorted(ACTION_REGISTRY.items())
         },
         "mode_options": mode_options(),
+        "sentinel": settings_to_dict(load_sentinel_settings()),
+        "sentinel_running": is_running(0.2),
     }
 
 def _system_status() -> dict:
@@ -393,6 +402,9 @@ def _merge_device_config(current: dict, payload: dict) -> dict:
 
     if "voice" in payload:
         updated["voice"] = _merge_section(updated.get("voice", {}), payload["voice"], _VOICE_SCHEMA)
+
+    if "sentinel" in payload:
+        updated["sentinel"] = merge_sentinel_config(updated.get("sentinel", {}), payload["sentinel"])
 
     if "assistant_modes" in payload:
         updated["assistant_modes"] = merge_modes_config(payload["assistant_modes"])

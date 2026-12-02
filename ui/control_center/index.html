@@ -28,6 +28,7 @@
       <button class="tab" type="button" data-tab="dashboard">Dashboard</button>
       <button class="tab" type="button" data-tab="modes">Modes</button>
       <button class="tab" type="button" data-tab="voice">Voice</button>
+      <button class="tab" type="button" data-tab="sentinel">Sentinel</button>
       <button class="tab" type="button" data-tab="targets">Targets</button>
       <button class="tab" type="button" data-tab="safety">Safety</button>
     </nav>
@@ -352,6 +353,118 @@
         </div>
         <div id="voiceProfilesList" class="rows voice-profiles"></div>
         <button id="addVoiceProfile" class="secondary" type="button">Add Voice Profile</button>
+      </section>
+
+      <section id="sentinel" class="tab-panel">
+        <div class="section-head">
+          <h2>Sentinel</h2>
+          <span id="sentinelRunning" class="sentinel-running">Checking...</span>
+          <button id="saveSentinel" type="button">Save Sentinel</button>
+        </div>
+        <div class="settings-grid">
+          <label class="check-row">
+            <input id="sentinelEnabled" type="checkbox">
+            Enabled (starts with Jarvis)
+          </label>
+          <label>
+            Mode On Start
+            <select id="sentinelStartMode">
+              <option value="wander">Wander</option>
+              <option value="stay">Stay</option>
+            </select>
+          </label>
+          <label>
+            Size (px)
+            <input id="sentinelSize" type="number" min="60" max="300" step="10">
+          </label>
+          <label>
+            Wander Speed
+            <select id="sentinelSpeed">
+              <option value="slow">Slow</option>
+              <option value="normal">Normal</option>
+              <option value="fast">Fast</option>
+            </select>
+          </label>
+          <label>
+            Restlessness
+            <select id="sentinelRestlessness">
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select>
+          </label>
+          <label>
+            Monitors He May Roam
+            <input id="sentinelMonitors" type="text" autocomplete="off" placeholder="all, or e.g. 0,1">
+          </label>
+          <label class="check-row">
+            <input id="sentinelEyeFollows" type="checkbox">
+            Eye Follows Cursor
+          </label>
+          <label class="check-row">
+            <input id="sentinelHologram" type="checkbox">
+            Hologram (clicks pass through him)
+          </label>
+          <label>
+            Default Stay Spot
+            <select id="sentinelDefaultSpot"></select>
+          </label>
+          <label>
+            Full-Screen Behaviour
+            <select id="sentinelFsBehavior">
+              <option value="warp_quiet">Warp to corner + quiet</option>
+              <option value="hide">Hide</option>
+              <option value="ignore">Ignore</option>
+            </select>
+          </label>
+          <label>
+            Full-Screen Monitor
+            <input id="sentinelFsMonitor" type="text" autocomplete="off" placeholder="auto, or a monitor number">
+          </label>
+          <label>
+            Full-Screen Corner
+            <select id="sentinelFsCorner">
+              <option value="top_left">Top left</option>
+              <option value="top_right">Top right</option>
+              <option value="bottom_left">Bottom left</option>
+              <option value="bottom_right">Bottom right</option>
+            </select>
+          </label>
+          <label class="check-row">
+            <input id="sentinelQuietHours" type="checkbox">
+            Quiet Hours
+          </label>
+          <label>
+            Quiet From
+            <input id="sentinelQuietStart" type="time">
+          </label>
+          <label>
+            Quiet Until
+            <input id="sentinelQuietEnd" type="time">
+          </label>
+        </div>
+
+        <div class="section-head inner">
+          <h2>Saved Spots</h2>
+        </div>
+        <p class="sentinel-hint">Name, monitor (blank = main), then a corner (top_left, top_right, bottom_left, bottom_right) or x and y. The four corners always exist.</p>
+        <div id="sentinelSpots" class="rows quad"></div>
+        <button id="addSentinelSpot" class="secondary" type="button">Add Spot</button>
+
+        <div class="section-head inner">
+          <h2>Areas To Avoid</h2>
+        </div>
+        <p class="sentinel-hint">Screen rectangles he never wanders into: x, y, width, height.</p>
+        <div id="sentinelAreas" class="rows quad"></div>
+        <button id="addSentinelArea" class="secondary" type="button">Add Area</button>
+
+        <div class="section-head inner">
+          <h2>Test</h2>
+        </div>
+        <div class="sentinel-tests">
+          <button id="sentinelTestImportant" type="button">Send Test Signal</button>
+          <button id="sentinelTestOrdinary" class="secondary" type="button">Send Ordinary Test</button>
+        </div>
       </section>
 
       <section id="targets" class="tab-panel">
