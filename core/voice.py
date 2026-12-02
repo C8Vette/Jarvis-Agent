@@ -12,6 +12,7 @@ from rich.console import Console
 from core.assistant import AssistantSession
 from core.config import load_device_config
 from core.speech import SAMPLE_RATE, Speaker, transcribe_audio
+from sentinel.link import send_voice_state
 
 console = Console()
 
@@ -276,6 +277,7 @@ def _listen_once(stream, settings: VoiceSettings, speech_threshold: int) -> str:
     if command_audio.size == 0:
         return ""
 
+    send_voice_state("thinking")
     console.print("[dim]Transcribing...[/dim]")
     return transcribe_audio(command_audio)
 
@@ -290,8 +292,12 @@ def _handle_command(session: AssistantSession, speaker: Speaker, command: str) -
 
     console.print(f"[bold blue]Jarvis:[/bold blue] {response}\n")
     if session.should_speak:
+        send_voice_state("speaking", response)
         speaker = Speaker()
         speak(speaker, response)
+        send_voice_state("idle")
+    else:
+        send_voice_state("idle", response)
     return speaker
 
 
@@ -309,6 +315,7 @@ def _run_conversation_session(stream, settings: VoiceSettings, speech_threshold:
             console.print("[dim]Conversation session timed out.[/dim]\n")
             break
 
+        send_voice_state("listening")
         command = _listen_once(stream, settings, speech_threshold)
         if not command:
             console.print("[dim]No follow-up heard.[/dim]\n")
@@ -321,6 +328,7 @@ def _run_conversation_session(stream, settings: VoiceSettings, speech_threshold:
         if stop_after_response:
             break
 
+    send_voice_state("idle")
     return speaker
 
 
@@ -378,6 +386,7 @@ def run_voice_loop(mode_name: str | None = None) -> None:
 
                 last_activation = now
                 console.print(f"[green]Wake word detected[/green] ({score:.2f})")
+                send_voice_state("listening")
                 session.refresh_mode()
                 if settings.prompt_after_wake:
                     speak(speaker, settings.wake_response)
@@ -390,6 +399,7 @@ def run_voice_loop(mode_name: str | None = None) -> None:
                     command = _listen_once(stream, settings, speech_threshold)
                     if not command:
                         console.print("[dim]No command heard.[/dim]\n")
+                        send_voice_state("idle")
                         continue
                     speaker = _handle_command(session, speaker, command)
     except KeyboardInterrupt:
@@ -416,6 +426,7 @@ def run_push_to_talk_loop(mode_name: str | None = None) -> None:
             )
             while True:
                 console.input("[bold green]Push to talk:[/bold green] ")
+                send_voice_state("listening")
                 command = _listen_once(stream, settings, speech_threshold)
                 speaker = _handle_command(session, speaker, command)
     except KeyboardInterrupt:
