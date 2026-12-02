@@ -180,6 +180,45 @@ Install Desktop shortcuts:
 
 Logs are written to `data/logs/`.
 
+## Sentinel (desktop body)
+
+The Sentinel is Jarvis's body: a small wireframe sphere with one eye that floats over the desktop. He wanders and looks around, warps to a corner when you ask, and goes quiet beside full-screen games and videos. He runs as his own process, so if he crashes or isn't running, voice Jarvis carries on as normal. The design is in `docs/superpowers/specs/2026-12-01-sentinel-body-design.md`.
+
+Install and run:
+
+```powershell
+pip install -r requirements-sentinel.txt
+python main.py --sentinel
+```
+
+`scripts/start_jarvis_background.ps1` starts him with the rest of Jarvis, and `scripts/stop_jarvis_background.ps1` stops him. `scripts/start_sentinel.ps1` and `scripts/stop_sentinel.ps1` control him on his own.
+
+How he behaves:
+
+- **Wander:** he drifts around your monitors, pauses, and glances at your cursor and at windows that come to the front. If the cursor comes close, he moves aside.
+- **Stay:** he warps to a spot and stays there until he's allowed to wander again. Dragging him also leaves him in stay mode where you drop him.
+- **Full-screen:** when a game or video goes full-screen, he warps to a corner of a monitor that isn't full-screen and goes quiet: no roaming and no bubbles. Important messages turn him amber without a sound. Games that use exclusive full-screen hide him until you're out.
+- **States:** his eye tightens while listening, nodes fire while thinking, and the pupil pulses while speaking, with the words in a bubble. He turns amber when something needs you; click him to read it.
+
+Voice or typed commands:
+
+- `go to the top right` (also `top left`, `bottom left`, `bottom right`, `your corner`, or a saved spot's name)
+- `stay put` / `stay here`
+- `you can wander` / `roam`
+- `hide`
+- `come back` (this also starts him if he isn't running)
+
+Right-click him for Wander, Stay here, Go to, Save this spot, Dismiss, Hide, Settings and Quit. His tray icon (bottom-right of the taskbar) has the same quick controls and shows a badge when messages are waiting.
+
+Every behaviour is adjustable in the Control Center's **Sentinel** tab, which saves to the `sentinel:` section of `config/device.yaml`. He picks up changes within a couple of seconds. **Send Test Signal** shows what a "needs you" message looks like.
+
+## Tests
+
+```powershell
+pip install -r requirements-dev.txt
+python -m pytest
+```
+
 ## Skill Architecture
 
 Files in `skills/` are capability adapters, not the whole intelligence of Jarvis. A skill should do one concrete kind of work, such as opening websites, searching files, or producing a daily brief. The router decides which action to run, the safety layer checks whether it is allowed, and the audit layer records what happened.

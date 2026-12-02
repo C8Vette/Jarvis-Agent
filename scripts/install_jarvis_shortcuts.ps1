@@ -28,7 +28,7 @@ function New-JarvisShortcut {
 New-JarvisShortcut `
     -Name "Start Jarvis" `
     -ScriptPath "$root\scripts\start_jarvis_background.ps1" `
-    -Description "Start Jarvis Control Center and voice mode in the background."
+    -Description "Start Jarvis Control Center, voice mode and the Sentinel in the background."
 
 New-JarvisShortcut `
     -Name "Stop Jarvis" `
