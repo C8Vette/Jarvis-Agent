@@ -178,6 +178,15 @@ Install Desktop shortcuts:
 .\scripts\install_jarvis_shortcuts.ps1
 ```
 
+Start Jarvis (Control Center, voice mode and the Sentinel) automatically when you sign in to Windows. This adds a `Jarvis` shortcut to your Startup folder that runs the background start script 15 seconds after sign-in. It needs no admin rights, and you can also switch it off in Task Manager > Startup apps:
+
+```powershell
+.\scripts\install_jarvis_startup.ps1          # turn on
+.\scripts\install_jarvis_startup.ps1 -Remove  # turn off
+```
+
+Every start script skips anything that is already running, so the startup shortcut and the Desktop "Start Jarvis" shortcut never launch a second copy.
+
 Logs are written to `data/logs/`.
 
 ## Sentinel (desktop body)
