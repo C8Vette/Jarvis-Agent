@@ -158,7 +158,9 @@ Version one:
 - Secrets stay in `.env` as today. The Sentinel needs none.
 - New dependencies go in a new `requirements-sentinel.txt`, following the existing pattern for voice and integrations.
 
-## Parked for later (also to be copied into the Jarvis Obsidian vault once it exists)
+## Parked for later
+
+Each of these now has its own note in the vault's `Ideas/` folder (private repo `C8Vette/Vault`, since 2026-12-03). The vault is the live copy; this list is how it stood on 2026-12-01.
 
 - **Other looks:** Arc Core, Plasma and Swarm (mockup options A–C), as alternate skins Ethan can switch between.
 - **Seeing the screen** for real, so "looking at stuff" becomes actual awareness.
