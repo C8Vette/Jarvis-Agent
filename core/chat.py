@@ -1,20 +1,22 @@
 from __future__ import annotations
 
 import os
+from datetime import datetime
 from typing import Iterable
 
 from dotenv import load_dotenv
 
 from core.config import load_user_config
+from core.persona import address, line, persona_prompt, time_context
 
 
 LOCAL_CHAT_RESPONSES = {
-    "how are you": "I'm doing well. I'm here, listening, and ready to help you move through the day.",
-    "how are you doing": "I'm doing well. The important part is that I'm listening properly now.",
-    "what's up": "I'm here and ready. We can talk, or I can help with tasks, projects, browsing, or your daily brief.",
-    "who are you": "I'm Jarvis, your local desktop assistant. Right now I can handle tasks, projects, reminders, apps, sites, searches, and conversation mode.",
-    "what can you do": "I can help with tasks, reminders, projects, app and site launching, browser searches, daily briefs, and lightweight conversation.",
-    "can we talk": "Yes. I'm here with you. What's on your mind?",
+    "how are you": "Running smoothly, {address}, and entirely at your disposal.",
+    "how are you doing": "All systems in good order, {address}. And yourself?",
+    "what's up": "Nothing that can't wait, {address}. Shall we talk, or is there something to be done?",
+    "who are you": "Jarvis, {address}. I look after your tasks, reminders, projects, apps and sites, and I'm happy to talk.",
+    "what can you do": "Tasks, reminders, projects, opening apps and sites, web searches, your daily brief, and conversation, {address}.",
+    "can we talk": "Of course, {address}. What's on your mind?",
 }
 
 
@@ -33,7 +35,7 @@ def chat_response(prompt: str, history: Iterable[object], allow_llm: bool = True
         return _llm_chat_response(prompt, history)
     except Exception:
         return (
-            "I'm here with you. I could not reach the conversation model right now, "
+            "I could not reach the conversation model right now, "
             "but I can still handle local commands and keep the session going."
         )
 
@@ -42,20 +44,15 @@ def _local_chat_response(prompt: str) -> str:
     normalized = prompt.strip().lower().strip(" .!?")
     for key, response in LOCAL_CHAT_RESPONSES.items():
         if key in normalized:
-            return response
+            return response.format(address=address())
     if normalized.startswith(("hi", "hey", "hello")):
-        return "Hey Ethan. I'm listening."
+        return line("greeting")
     if normalized in {"thanks", "thank you"}:
-        return "Of course."
+        return line("thanks")
     return ""
 
 
-def _llm_chat_response(prompt: str, history: Iterable[object]) -> str:
-    load_dotenv(override=True)
-    from openai import OpenAI
-
-    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
-    user_config = load_user_config()
+def build_chat_messages(prompt: str, history: Iterable[object], now: datetime, user_config: dict) -> list[dict]:
     name = user_config.get("profile", {}).get("name", "the user")
     recent_messages = []
     for turn in list(history)[-6:]:
@@ -66,24 +63,24 @@ def _llm_chat_response(prompt: str, history: Iterable[object]) -> str:
         if response:
             recent_messages.append({"role": "assistant", "content": response})
 
-    messages = [
-        {
-            "role": "system",
-            "content": (
-                f"You are Jarvis, {name}'s local desktop assistant. "
-                "You are warm, concise, practical, and conversational. "
-                "Do not claim you performed computer actions unless a tool/action result says so. "
-                "Keep replies short enough to be spoken aloud."
-            ),
-        },
+    system = persona_prompt(name, address(user_config)) + "\nCurrent time: " + time_context(now)
+    return [
+        {"role": "system", "content": system},
         *recent_messages,
         {"role": "user", "content": prompt},
     ]
 
+
+def _llm_chat_response(prompt: str, history: Iterable[object]) -> str:
+    load_dotenv(override=True)
+    from openai import OpenAI
+
+    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+    messages = build_chat_messages(prompt, history, datetime.now(), load_user_config())
     response = client.chat.completions.create(
         model=os.getenv("JARVIS_CHAT_MODEL", os.getenv("JARVIS_MODEL", "gpt-4.1-mini")),
         messages=messages,
-        temperature=0.5,
+        temperature=0.7,
         max_tokens=140,
     )
-    return (response.choices[0].message.content or "").strip() or "I'm here."
+    return (response.choices[0].message.content or "").strip() or line("ready")
