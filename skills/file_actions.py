@@ -3,6 +3,7 @@ from pathlib import Path
 
 # The filesystem sandbox now lives in core.safety (single source of truth).
 from core.safety import get_allowed_roots, is_allowed_path
+from core.persona import line
 
 
 def find_matching_files(query: str, max_results: int = 20) -> list[Path]:
@@ -38,7 +39,7 @@ def open_folder(folder_name: str) -> str:
         return f"I could not find this folder: {folder}"
 
     os.startfile(folder)
-    return f"Opened folder: {folder}"
+    return line("opened_folder", path=folder)
 
 
 def open_best_file_match(query: str) -> str:
@@ -54,4 +55,4 @@ def open_best_file_match(query: str) -> str:
         return f"I found a match, but it is outside my allowed folders: {best_match}"
 
     os.startfile(best_match)
-    return f"Opened: {best_match}"
+    return line("opened_file", path=best_match)

@@ -5,6 +5,7 @@ from typing import Any
 
 from core.memory import load_reminders, next_reminder_id, now_iso, save_reminders
 from skills.tasks import parse_due_text
+from core.persona import line
 
 
 def add_reminder(description: str) -> str:
@@ -26,7 +27,7 @@ def add_reminder(description: str) -> str:
     reminders.append(reminder)
     save_reminders(reminders)
     due_text = f" due {due}" if due else ""
-    return f"Added reminder {reminder['id']}: {title}{due_text}."
+    return line("reminder_added", title=title, due_text=due_text)
 
 
 def open_reminders() -> list[dict[str, Any]]:
@@ -69,7 +70,7 @@ def complete_reminder(target: str) -> str:
     matched["status"] = "done"
     matched["completed_at"] = now_iso()
     save_reminders(reminders)
-    return f"Completed reminder {matched.get('id')}: {matched.get('title')}."
+    return line("reminder_completed", title=matched.get("title"))
 
 
 def reminders_due_on(target_date: date) -> list[dict[str, Any]]:

@@ -3,6 +3,7 @@ import webbrowser
 from urllib.parse import quote_plus
 
 from core.config import load_device_config
+from core.persona import line
 
 def open_website(name_or_url: str) -> str:
     config = load_device_config()
@@ -16,7 +17,7 @@ def open_website(name_or_url: str) -> str:
     if not webbrowser.open(url, new=2):
         os.startfile(url)
 
-    return f"Opened {url}"
+    return line("opened_site", url=name_or_url.strip())
 
 
 def search_web(query: str) -> str:

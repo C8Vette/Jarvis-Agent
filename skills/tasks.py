@@ -4,6 +4,7 @@ import re
 from datetime import date, datetime, timedelta
 
 from core.memory import load_tasks, next_task_id, now_iso, save_tasks
+from core.persona import line
 
 MONTHS = {
     "january": 1,
@@ -94,7 +95,7 @@ def add_task(description: str) -> str:
     save_tasks(tasks)
 
     due_text = f" due {due}" if due else ""
-    return f"Added task {task['id']}: {title}{due_text}."
+    return line("task_added", title=title, due_text=due_text)
 
 
 def open_tasks() -> list[dict]:
@@ -133,7 +134,7 @@ def complete_task(target: str) -> str:
     matched["status"] = "done"
     matched["completed_at"] = now_iso()
     save_tasks(tasks)
-    return f"Completed task {matched.get('id')}: {matched.get('title')}."
+    return line("task_completed", title=matched.get("title"))
 
 
 def tasks_due_on(target_date: date) -> list[dict]:

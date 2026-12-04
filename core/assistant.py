@@ -7,6 +7,7 @@ from core.chat import chat_response
 from core.intent import IntentDecision, decide_intent
 from core.modes import ModeSettings, load_mode_settings
 from core.router import route_command
+from core.persona import line
 
 
 @dataclass
@@ -39,13 +40,13 @@ class AssistantSession:
     def process_text(self, text: str) -> str:
         command = text.strip()
         if not command:
-            return "I did not catch that."
+            return line("not_caught")
 
         decision = decide_intent(command, self.mode, has_history=bool(self.turns))
         if decision.kind == "small_talk":
             response = self._small_talk_response(command)
         elif decision.kind == "stop":
-            response = "I'll stand by."
+            response = line("stand_by")
         elif decision.kind == "chat":
             response = chat_response(command, self.turns, allow_llm=self.mode.use_llm_router)
         else:
@@ -76,7 +77,7 @@ class AssistantSession:
     def _small_talk_response(self, text: str) -> str:
         if self.mode.name == "conversation":
             return chat_response(text, self.turns, allow_llm=False)
-        return "Ready when you are."
+        return line("ready")
 
 
 def _router_missed_command(response: str) -> bool:
