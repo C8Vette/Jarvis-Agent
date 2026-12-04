@@ -1,5 +1,6 @@
 profile:
   name: "Ethan"
+  address: "sir"  # how Jarvis addresses you
 
 routine:
   morning_checklist:

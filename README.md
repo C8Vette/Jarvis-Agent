@@ -156,6 +156,12 @@ Realtime speech is represented in the mode config as a future backend/proxy inte
 
 Under the hood, mode behavior starts in `core/intent.py`. The intent layer decides whether a turn is a command, chat, small talk, or a stop phrase. Commands go through the secure router/action registry. Conversation turns go through `core/chat.py`, which uses local replies first and can use the configured OpenAI chat model when available.
 
+## Personality
+
+Jarvis's voice lives in `core/persona.py`: a formal, dry-witted butler-secretary who knows the time of day. Chat and the daily brief are phrased by the chat model from that persona (the brief gets your real tasks, reminders, email and projects as facts, and falls back to a plain brief without its empty sections if the model can't be reached). Quick actions use hand-written lines with a few variations each, so they stay instant. Error messages stay plain.
+
+Set how he addresses you with `profile.address` in `config/user.yaml` (default `sir`).
+
 ## Background Runner
 
 Jarvis can run without keeping a terminal open.
