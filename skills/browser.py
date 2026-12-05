@@ -14,17 +14,20 @@ def open_website(name_or_url: str) -> str:
     if not url.startswith("http"):
         url = "https://" + url
 
-    if not webbrowser.open(url, new=2):
-        os.startfile(url)
-
+    _open_url(url)
     return line("opened_site", url=name_or_url.strip())
 
 
+def _open_url(url: str) -> None:
+    if not webbrowser.open(url, new=2):
+        os.startfile(url)
+
+
 def search_web(query: str) -> str:
-    url = f"https://www.google.com/search?q={quote_plus(query)}"
-    return open_website(url)
+    _open_url(f"https://www.google.com/search?q={quote_plus(query)}")
+    return line("searched", query=query.strip())
 
 
 def search_youtube(query: str) -> str:
-    url = f"https://www.youtube.com/results?search_query={quote_plus(query)}"
-    return open_website(url)
+    _open_url(f"https://www.youtube.com/results?search_query={quote_plus(query)}")
+    return line("searched", query=query.strip())

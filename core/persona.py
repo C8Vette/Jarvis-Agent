@@ -24,6 +24,11 @@ PHRASEBOOK: dict[str, list[str]] = {
         "Opening {url}, {address}.",
         "Here's {url}.",
     ],
+    "searched": [
+        "Searching for {query}, {address}.",
+        "Here's what I found for {query}.",
+        "Looking up {query} for you, {address}.",
+    ],
     "opened_folder": [
         "Folder's open, {address}: {path}",
         "Opening {path}, {address}.",
@@ -98,9 +103,14 @@ def time_context(now: datetime) -> str:
 
 
 def address(user_config: dict | None = None) -> str:
-    if user_config is None:
-        user_config = load_user_config()
-    value = str((user_config.get("profile") or {}).get("address") or "").strip()
+    """How Jarvis addresses Ethan. Never raises: a broken user.yaml must not break quick actions."""
+    try:
+        if user_config is None:
+            user_config = load_user_config()
+        profile = user_config.get("profile") if isinstance(user_config, dict) else None
+        value = str(profile.get("address") or "").strip() if isinstance(profile, dict) else ""
+    except Exception:
+        value = ""
     return value or DEFAULT_ADDRESS
 
 

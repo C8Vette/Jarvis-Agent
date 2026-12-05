@@ -29,7 +29,7 @@ def dashboard_state() -> dict[str, Any]:
     return {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "today": date.today().isoformat(),
-        "brief": daily_brief(),
+        "brief": daily_brief(use_llm=False),
         "recommended_focus": focus,
         "counts": {
             "open_tasks": len(open_tasks()),

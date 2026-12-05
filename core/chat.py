@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Iterable
 
 from dotenv import load_dotenv
+from openai import OpenAI
 
 from core.config import load_user_config
 from core.persona import address, line, persona_prompt, time_context
@@ -73,9 +74,7 @@ def build_chat_messages(prompt: str, history: Iterable[object], now: datetime, u
 
 def _llm_chat_response(prompt: str, history: Iterable[object]) -> str:
     load_dotenv(override=True)
-    from openai import OpenAI
-
-    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"), timeout=10, max_retries=0)
     messages = build_chat_messages(prompt, history, datetime.now(), load_user_config())
     response = client.chat.completions.create(
         model=os.getenv("JARVIS_CHAT_MODEL", os.getenv("JARVIS_MODEL", "gpt-4.1-mini")),

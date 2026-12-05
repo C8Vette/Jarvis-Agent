@@ -3,6 +3,9 @@ from __future__ import annotations
 import os
 from datetime import date, datetime
 
+from dotenv import load_dotenv
+from openai import OpenAI
+
 from core.config import load_user_config
 from core.persona import address, part_of_day, persona_prompt, time_context
 from skills.tasks import overdue_tasks, tasks_due_on, upcoming_tasks, open_tasks
@@ -73,6 +76,8 @@ def _recommended_focus(overdue, due_today, reminders_today, project_focus: str) 
         return project_focus
     return "pick one school task before opening distractions"
 
+
+AI_TIMEOUT_SECONDS = 10
 
 LABELS = {
     "overdue": "Overdue",
@@ -185,11 +190,11 @@ def brief_messages(facts: dict[str, str], name: str, form_of_address: str, now: 
 
 
 def _llm_brief(messages: list[dict]) -> str:
-    from dotenv import load_dotenv
-    from openai import OpenAI
-
     load_dotenv(override=True)
-    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        return ""
+    client = OpenAI(api_key=api_key, timeout=AI_TIMEOUT_SECONDS, max_retries=0)
     response = client.chat.completions.create(
         model=os.getenv("JARVIS_CHAT_MODEL", os.getenv("JARVIS_MODEL", "gpt-4.1-mini")),
         messages=messages,
@@ -199,13 +204,16 @@ def _llm_brief(messages: list[dict]) -> str:
     return (response.choices[0].message.content or "").strip()
 
 
-def daily_brief() -> str:
+def daily_brief(use_llm: bool = True) -> str:
+    """The spoken brief. The Control Center passes use_llm=False so page loads stay fast and free."""
     user = load_user_config()
     name = (user.get("profile", {}) or {}).get("name", "there")
     now = datetime.now()
     facts = brief_facts(now.date())
-    try:
-        spoken = _llm_brief(brief_messages(facts, name, address(user), now))
-    except Exception:
-        spoken = ""
+    spoken = ""
+    if use_llm:
+        try:
+            spoken = _llm_brief(brief_messages(facts, name, address(user), now))
+        except Exception:
+            spoken = ""
     return spoken.strip() or plain_brief(facts, name, now)

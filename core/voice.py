@@ -11,6 +11,7 @@ from rich.console import Console
 
 from core.assistant import AssistantSession
 from core.config import load_device_config
+from core.persona import line
 from core.speech import SAMPLE_RATE, Speaker, transcribe_audio
 from sentinel.link import send_voice_state
 
@@ -284,7 +285,7 @@ def _listen_once(stream, settings: VoiceSettings, speech_threshold: int) -> str:
 
 def _handle_command(session: AssistantSession, speaker: Speaker, command: str) -> Speaker:
     if not command:
-        response = "I did not catch that."
+        response = line("not_caught")
     else:
         console.print(f"[bold green]You:[/bold green] {command}")
         console.print("[dim]Thinking...[/dim]")
