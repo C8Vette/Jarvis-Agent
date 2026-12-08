@@ -328,6 +328,8 @@ def _run_conversation_session(stream, settings: VoiceSettings, speech_threshold:
         speaker = _handle_command(session, speaker, command)
         if stop_after_response:
             break
+        # Start the follow-up window once he has finished speaking, not when he heard you.
+        last_heard = time.monotonic()
 
     send_voice_state("idle")
     return speaker
