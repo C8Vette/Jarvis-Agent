@@ -97,6 +97,40 @@ STOP_SESSION_PHRASES = {
 }
 
 
+# Said inside a short sentence ("You can stop listening now, Jarvis"), these end the session.
+# "stop" on its own is left out: "stop the music" is a command, not a goodbye.
+STOP_CUES = (
+    "stop listening",
+    "that's all",
+    "that is all",
+    "that will be all",
+    "that'll be all",
+    "go back to sleep",
+    "go to sleep",
+    "goodbye",
+    "good bye",
+    "bye",
+    "we're done",
+    "we are done",
+    "stand by",
+    "never mind",
+    "nevermind",
+    "dismissed",
+)
+STOP_CUE_MAX_WORDS = 8
+
+
+def _is_stop_request(normalized: str) -> bool:
+    if normalized in STOP_SESSION_PHRASES:
+        return True
+    words = re.sub(r"[^\w' ]", " ", normalized.replace("’", "'")).split()
+    words = [word for word in words if word != "jarvis"]
+    if not words or len(words) > STOP_CUE_MAX_WORDS:
+        return False
+    sentence = f" {' '.join(words)} "
+    return " ".join(words) in STOP_SESSION_PHRASES or any(f" {cue} " in sentence for cue in STOP_CUES)
+
+
 def decide_intent(text: str, mode: ModeSettings, has_history: bool = False) -> IntentDecision:
     command = text.strip()
     normalized = _normalize(command)
@@ -104,7 +138,7 @@ def decide_intent(text: str, mode: ModeSettings, has_history: bool = False) -> I
     if not normalized:
         return IntentDecision("small_talk", command, "empty speech")
 
-    if normalized in STOP_SESSION_PHRASES:
+    if _is_stop_request(normalized):
         return IntentDecision("stop", command, "session stop phrase", should_continue_session=False)
 
     if normalized in SMALL_TALK:
