@@ -56,6 +56,13 @@ def handle_pending(
     pending = _PENDING
     _PENDING = None
 
+    if pending.action == "confirm_action":
+        from core.confirm import is_yes
+
+        if is_yes(text):
+            return dispatch(pending.data["action"], pending.data.get("target", ""), command, confirmed=True)
+        return None  # anything else cancels it and is handled as a new request
+
     if pending.action == "add_task":
         description = _clean_task_followup(text)
         due = pending.data.get("due", "")
