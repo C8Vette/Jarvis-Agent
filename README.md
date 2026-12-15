@@ -162,6 +162,17 @@ Jarvis's voice lives in `core/persona.py`: a formal, dry-witted butler-secretary
 
 Set how he addresses you with `profile.address` in `config/user.yaml` (default `sir`).
 
+## How Jarvis thinks
+
+In command, conversation and push-to-talk modes, each thing you say goes to one AI "brain" (`core/brain.py`). It sees his persona, the time, the last few exchanges (kept for 5 minutes, even across wake words) and every action he can run, offered as tools. Then it decides whether to talk, offer or act, and it can run several actions from one sentence.
+
+- **Offer first.** If you only mention something ("I'm waiting on my grades on Moodle"), he offers ("Shall I open Moodle, sir?"). If you ask, he acts. If his reply ends with a question, he listens for your answer, even in command mode.
+- **Same rules as before.** Every action runs through `config/permissions.yaml` and the audit log. He answers from what actually happened, so a failed action is reported, not claimed.
+- **Spoken yes.** In voice, a confirm-first action is asked aloud, and only a plain "yes", "go ahead" or similar runs it. Code checks that answer, not the AI. Connecting Gmail stays a Control Center job.
+- **Still instant.** Stop phrases, pending questions, and whole commands like "open Spotify", "hide" or "daily brief" skip the AI.
+- **Fallback.** With no API key, or if the AI fails before doing anything, he uses the old keyword path. A turn is capped at about 15 seconds.
+- **Cost.** Each turn that reaches the brain makes one or two calls to `JARVIS_CHAT_MODEL` (default `gpt-4.1-mini`). Assist mode never uses it.
+
 ## Background Runner
 
 Jarvis can run without keeping a terminal open.
