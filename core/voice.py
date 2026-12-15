@@ -12,6 +12,7 @@ from rich.console import Console
 
 from core.assistant import AssistantSession
 from core.chat import IGNORE
+from core.confirm import use_spoken_confirmation
 from core.config import load_device_config
 from core.persona import line
 from core.speech import SAMPLE_RATE, Speaker, transcribe_audio
@@ -317,16 +318,23 @@ def _handle_command(session: AssistantSession, speaker: Speaker, command: str) -
     return speaker
 
 
-def _run_conversation_session(stream, settings: VoiceSettings, speech_threshold: int, speaker: Speaker) -> Speaker:
-    session = AssistantSession(source="voice")
-    console.print(
-        f"[dim]{session.mode.label} session active. "
-        f"Say 'stop listening' when you are done.[/dim]"
-    )
+def _run_conversation_session(
+    stream, settings: VoiceSettings, speech_threshold: int, speaker: Speaker, mode_name: str | None = None
+) -> Speaker:
+    """One wake: a fresh session that listens until it's done. In command mode that's one turn,
+    plus one more if his reply asked a question (an offer or a confirmation)."""
+    session = AssistantSession(mode_name=mode_name, source="voice")
+    if session.mode.continuous_session:
+        console.print(
+            f"[dim]{session.mode.label} session active. "
+            f"Say 'stop listening' when you are done.[/dim]"
+        )
     last_heard = time.monotonic()
     turns = 0
+    turn_limit = session.mode.session_max_turns
+    extra_turn_given = False
 
-    while turns < session.mode.session_max_turns:
+    while turns < turn_limit:
         if time.monotonic() - last_heard > session.mode.session_idle_timeout_seconds:
             console.print("[dim]Conversation session timed out.[/dim]\n")
             break
@@ -334,7 +342,7 @@ def _run_conversation_session(stream, settings: VoiceSettings, speech_threshold:
         send_voice_state("listening")
         command = _listen_once(stream, settings, speech_threshold)
         if not command:
-            console.print("[dim]No follow-up heard.[/dim]\n")
+            console.print("[dim]No follow-up heard.[/dim]\n" if turns else "[dim]No command heard.[/dim]\n")
             break
 
         last_heard = time.monotonic()
@@ -343,6 +351,10 @@ def _run_conversation_session(stream, settings: VoiceSettings, speech_threshold:
         speaker = _handle_command(session, speaker, command)
         if stop_after_response or (session.turns and session.turns[-1].response == IGNORE):
             break
+        asked = bool(session.turns) and session.turns[-1].response.rstrip().endswith("?")
+        if asked and turns >= turn_limit and not extra_turn_given:
+            turn_limit += 1  # listen for his answer to the question
+            extra_turn_given = True
         # Start the follow-up window once he has finished speaking, not when he heard you.
         last_heard = time.monotonic()
 
@@ -353,6 +365,7 @@ def _run_conversation_session(stream, settings: VoiceSettings, speech_threshold:
 def run_voice_loop(mode_name: str | None = None) -> None:
     """Start the always-on wake-word loop."""
     make_console_safe()
+    use_spoken_confirmation()
     sd, Model, oww_utils = _require_audio_stack()
     settings = VoiceSettings.from_config()
     speaker = Speaker()
@@ -412,15 +425,9 @@ def run_voice_loop(mode_name: str | None = None) -> None:
                     if settings.listen_delay_seconds > 0:
                         time.sleep(settings.listen_delay_seconds)
 
-                if session.mode.continuous_session:
-                    speaker = _run_conversation_session(stream, settings, speech_threshold, speaker)
-                else:
-                    command = _listen_once(stream, settings, speech_threshold)
-                    if not command:
-                        console.print("[dim]No command heard.[/dim]\n")
-                        send_voice_state("idle")
-                        continue
-                    speaker = _handle_command(session, speaker, command)
+                speaker = _run_conversation_session(
+                    stream, settings, speech_threshold, speaker, mode_name=session.mode.name
+                )
     except KeyboardInterrupt:
         console.print("\n[bold cyan]Jarvis voice mode stopped.[/bold cyan]")
 
@@ -428,6 +435,7 @@ def run_voice_loop(mode_name: str | None = None) -> None:
 def run_push_to_talk_loop(mode_name: str | None = None) -> None:
     """Terminal-friendly push-to-talk mode until a real tray hotkey exists."""
     make_console_safe()
+    use_spoken_confirmation()
     sd, _, _ = _require_audio_stack()
     settings = VoiceSettings.from_config()
     speaker = Speaker()
