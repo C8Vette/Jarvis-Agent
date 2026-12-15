@@ -20,3 +20,27 @@ def _no_pending_between_tests():
     clear_pending()
     yield
     clear_pending()
+
+
+@pytest.fixture(autouse=True)
+def _offline(monkeypatch):
+    """No test reaches OpenAI: the key is hidden and .env isn't re-read. Tests that need a
+    client pass a fake one, or set a fake key and patch OpenAI themselves."""
+    import core.brain
+    import core.chat
+    import core.llm_router
+    import core.speech
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    for module in (core.brain, core.chat, core.llm_router, core.speech):
+        if hasattr(module, "load_dotenv"):
+            monkeypatch.setattr(module, "load_dotenv", lambda *args, **kwargs: None)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_history():
+    import core.assistant
+
+    core.assistant._RECENT_TURNS.clear()
+    yield
+    core.assistant._RECENT_TURNS.clear()

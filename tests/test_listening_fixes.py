@@ -67,7 +67,7 @@ def test_turn_off_something_else_is_not_a_stop(text):
 
 def test_yeah_after_an_offer_goes_to_chat_with_ai(monkeypatch):
     calls = []
-    monkeypatch.setattr(assistant, "chat_response", lambda text, turns, allow_llm=True: calls.append(allow_llm) or "Very good, sir.")
+    monkeypatch.setattr(assistant, "chat_response", lambda text, turns, allow_llm=True, **kwargs: calls.append(allow_llm) or "Very good, sir.")
     session = AssistantSession(mode_name="conversation")
     session.turns.append(AssistantTurn("is that beeping you", "Shall I look into it, sir?", "conversation", "voice"))
     assert session.process_text("Yeah.") == "Very good, sir."
