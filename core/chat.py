@@ -32,7 +32,7 @@ LOCAL_CHAT_RESPONSES = {
 }
 
 
-def chat_response(prompt: str, history: Iterable[object], allow_llm: bool = True) -> str:
+def chat_response(prompt: str, history: Iterable[object], allow_llm: bool = True, timeout: float = 10.0) -> str:
     local = _local_chat_response(prompt)
     if local:
         return local
@@ -44,7 +44,7 @@ def chat_response(prompt: str, history: Iterable[object], allow_llm: bool = True
         )
 
     try:
-        return _llm_chat_response(prompt, history)
+        return _llm_chat_response(prompt, history, timeout)
     except Exception:
         return (
             "I could not reach the conversation model right now, "
@@ -64,18 +64,25 @@ def _local_chat_response(prompt: str) -> str:
     return ""
 
 
+def history_messages(history: Iterable[object], limit: int = 6) -> list[dict]:
+    """The last few exchanges as chat messages, leaving out speech that wasn't meant for Jarvis."""
+    turns = [turn for turn in history if getattr(turn, "response", "") != IGNORE]
+    messages = []
+    for turn in turns[-limit:]:
+        user_text = getattr(turn, "user_text", "")
+        response = getattr(turn, "response", "")
+        if user_text:
+            messages.append({"role": "user", "content": user_text})
+        if response:
+            messages.append({"role": "assistant", "content": response})
+    return messages
+
+
 def build_chat_messages(prompt: str, history: Iterable[object], now: datetime, user_config: dict) -> list[dict]:
     name = user_config.get("profile", {}).get("name", "the user")
     history = list(history)
     spoken_follow_up = bool(history) and getattr(history[-1], "source", "") == "voice"
-    recent_messages = []
-    for turn in history[-6:]:
-        user_text = getattr(turn, "user_text", "")
-        response = getattr(turn, "response", "")
-        if user_text:
-            recent_messages.append({"role": "user", "content": user_text})
-        if response:
-            recent_messages.append({"role": "assistant", "content": response})
+    recent_messages = history_messages(history)
 
     system = persona_prompt(name, address(user_config)) + "\nCurrent time: " + time_context(now)
     if spoken_follow_up:
@@ -87,9 +94,9 @@ def build_chat_messages(prompt: str, history: Iterable[object], now: datetime, u
     ]
 
 
-def _llm_chat_response(prompt: str, history: Iterable[object]) -> str:
+def _llm_chat_response(prompt: str, history: Iterable[object], timeout: float = 10.0) -> str:
     load_dotenv(override=True)
-    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"), timeout=10, max_retries=0)
+    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"), timeout=timeout, max_retries=0)
     messages = build_chat_messages(prompt, history, datetime.now(), load_user_config())
     response = client.chat.completions.create(
         model=os.getenv("JARVIS_CHAT_MODEL", os.getenv("JARVIS_MODEL", "gpt-4.1-mini")),

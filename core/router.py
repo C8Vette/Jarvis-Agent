@@ -42,6 +42,22 @@ _FOLDER_PHRASES = {
     "open my desktop": "desktop",
 }
 
+_BRIEF_PHRASES = {
+    "brief",
+    "be brief",
+    "daily",
+    "daily brief",
+    "morning brief",
+    "give me a brief",
+    "give me my brief",
+    "what should i focus on today",
+    "what should i focus on today?",
+    "what do i need to do today",
+    "what do i need to do today?",
+    "what schoolwork do i have",
+    "what schoolwork do i have?",
+}
+
 _OPEN_VERBS = r"(?<!\w)(?:open|launch|show|pull|go|bring|start|run)(?!\w)"
 _MODE_NAMES = r"(?:command|conversation|push\s+to\s+talk|push-to-talk|push_to_talk|assist|cheap|realtime|real\s+time)"
 
@@ -156,8 +172,49 @@ def _route_mode_request(text: str, command: str) -> str | None:
     return None
 
 
-def _execute_action(action: str, target: str, command: str, handler) -> str:
-    allowed, message = check_action(action, target)
+# Every action Jarvis can run, by name. The brain offers each one as a tool.
+HANDLERS = {
+    "open_website": open_website,
+    "open_app": open_app,
+    "search_files": search_files,
+    "open_folder": open_folder,
+    "open_file": open_best_file_match,
+    "daily_brief": lambda _: daily_brief(),
+    "add_task": add_task,
+    "list_tasks": list_tasks,
+    "complete_task": complete_task,
+    "add_reminder": add_reminder,
+    "list_reminders": list_reminders,
+    "complete_reminder": complete_reminder,
+    "gmail_connect": gmail_connect,
+    "gmail_digest": gmail_digest,
+    "gmail_status": gmail_status,
+    "add_project": add_project,
+    "list_projects": list_projects,
+    "set_project_status": set_project_status,
+    "set_project_next_action": set_project_next_action,
+    "set_tts_provider": set_tts_provider,
+    "set_tts_enabled": set_tts_enabled,
+    "tts_status": tts_status,
+    "set_elevenlabs_voice": set_elevenlabs_voice,
+    "set_assistant_mode": set_assistant_mode,
+    "assistant_mode_status": assistant_mode_status,
+    "search_web": search_web,
+    "search_youtube": search_youtube,
+    "create_operator_job": create_operator_job,
+    "list_operator_jobs": list_operator_jobs,
+    "operator_status": operator_status,
+    "cancel_operator_job": cancel_operator_job,
+    "sentinel_go": sentinel_go,
+    "sentinel_stay": sentinel_stay,
+    "sentinel_wander": sentinel_wander,
+    "sentinel_hide": sentinel_hide,
+    "sentinel_show": sentinel_show,
+}
+
+
+def _execute_action(action: str, target: str, command: str, handler, confirmed: bool = False) -> str:
+    allowed, message = check_action(action, target, confirmed=confirmed)
     if not allowed:
         log_action(action, target, "blocked", message, command)
         return message
@@ -174,52 +231,13 @@ def _execute_action(action: str, target: str, command: str, handler) -> str:
     return result
 
 
-def _dispatch_action(action: str, target: str, command: str) -> str:
-    handlers = {
-        "open_website": open_website,
-        "open_app": open_app,
-        "search_files": search_files,
-        "open_folder": open_folder,
-        "open_file": open_best_file_match,
-        "daily_brief": lambda _: daily_brief(),
-        "add_task": add_task,
-        "list_tasks": list_tasks,
-        "complete_task": complete_task,
-        "add_reminder": add_reminder,
-        "list_reminders": list_reminders,
-        "complete_reminder": complete_reminder,
-        "gmail_connect": gmail_connect,
-        "gmail_digest": gmail_digest,
-        "gmail_status": gmail_status,
-        "add_project": add_project,
-        "list_projects": list_projects,
-        "set_project_status": set_project_status,
-        "set_project_next_action": set_project_next_action,
-        "set_tts_provider": set_tts_provider,
-        "set_tts_enabled": set_tts_enabled,
-        "tts_status": tts_status,
-        "set_elevenlabs_voice": set_elevenlabs_voice,
-        "set_assistant_mode": set_assistant_mode,
-        "assistant_mode_status": assistant_mode_status,
-        "search_web": search_web,
-        "search_youtube": search_youtube,
-        "create_operator_job": create_operator_job,
-        "list_operator_jobs": list_operator_jobs,
-        "operator_status": operator_status,
-        "cancel_operator_job": cancel_operator_job,
-        "sentinel_go": sentinel_go,
-        "sentinel_stay": sentinel_stay,
-        "sentinel_wander": sentinel_wander,
-        "sentinel_hide": sentinel_hide,
-        "sentinel_show": sentinel_show,
-    }
-
-    handler = handlers.get(action)
+def _dispatch_action(action: str, target: str, command: str, confirmed: bool = False) -> str:
+    handler = HANDLERS.get(action)
     if not handler:
         log_action(action, target, "unimplemented", "", command)
         return f"'{action}' is permitted but not implemented yet."
 
-    return _execute_action(action, target, command, handler)
+    return _execute_action(action, target, command, handler, confirmed=confirmed)
 
 
 _SENTINEL_PHRASES = {
@@ -256,21 +274,7 @@ def _local_route(text: str, command: str):
         return sentinel
 
     # 1b) Personal operating loop
-    if text in {
-        "brief",
-        "be brief",
-        "daily",
-        "daily brief",
-        "morning brief",
-        "give me a brief",
-        "give me my brief",
-        "what should i focus on today",
-        "what should i focus on today?",
-        "what do i need to do today",
-        "what do i need to do today?",
-        "what schoolwork do i have",
-        "what schoolwork do i have?",
-    }:
+    if text in _BRIEF_PHRASES:
         return _dispatch_action("daily_brief", "", command)
 
     if text in {
@@ -508,7 +512,40 @@ def _local_route(text: str, command: str):
     return None
 
 
-def route_command(command: str, allow_llm: bool = True) -> str:
+def _strip_politeness(text: str) -> str:
+    text = text.strip().rstrip(".!?, ")
+    while True:
+        trimmed = re.sub(r"[,\s]+(?:please|jarvis)$", "", text).rstrip(".!?, ")
+        if trimmed == text:
+            return text
+        text = trimmed
+
+
+def fast_route(command: str) -> str | None:
+    """Unmistakable whole commands run at once, with no AI. Anything else returns None.
+
+    Deliberately narrow: "don't open spotify" or "open spotify and add a task" must reach the brain.
+    """
+    text = _strip_politeness(_normalize(command))
+    if text in _FOLDER_PHRASES:
+        return _dispatch_action("open_folder", _FOLDER_PHRASES[text], command)
+    sentinel = _route_sentinel(text, command)
+    if sentinel is not None:
+        return sentinel
+    if text in _BRIEF_PHRASES:
+        return _dispatch_action("daily_brief", "", command)
+    match = re.match(r"^(?:open|launch|start)\s+(?:up\s+)?(?P<name>.+)$", text)
+    if match:
+        name = match.group("name").strip()
+        config = load_device_config()
+        for action, section in (("open_website", "websites"), ("open_app", "apps")):
+            keys = {key.lower(): key for key in config.get(section, {})}
+            if name in keys:
+                return _dispatch_action(action, keys[name], command)
+    return None
+
+
+def route_command(command: str, allow_llm: bool = True, timeout: float = 10.0) -> str:
     text = _normalize(command)
 
     pending = handle_pending(command, _dispatch_action)
@@ -529,7 +566,7 @@ def route_command(command: str, allow_llm: bool = True) -> str:
 
     # ...then the LLM router as a flexible fallback.
     try:
-        decision = llm_route(command)
+        decision = llm_route(command, timeout=timeout)
     except Exception as exc:
         reason = f"LLM router unavailable: {exc}"
         log_action("unknown", command, "failed", reason, command)

@@ -93,11 +93,14 @@ def _ask_confirm(action: str, detail: str = "") -> bool:
 confirmer = _ask_confirm
 
 
-def check_action(action: str, detail: str = "") -> Tuple[bool, str]:
+def check_action(action: str, detail: str = "", confirmed: bool = False) -> Tuple[bool, str]:
     """Decide whether an action may run, prompting if the policy requires it.
 
     Returns (allowed, message). When not allowed, `message` explains why and is
-    safe to return straight to the user.
+    safe to return straight to the user. `confirmed` means the user already said yes
+    (a spoken yes checked by code), so a confirm-first action runs without asking again.
+    A confirmer may return a string instead of a bool: the action doesn't run, and the
+    string (for example a spoken "Shall I?") is the message.
     """
     status = classify_action(action)
 
@@ -105,7 +108,12 @@ def check_action(action: str, detail: str = "") -> Tuple[bool, str]:
         return True, ""
 
     if status == REQUIRE_CONFIRMATION:
-        if confirmer(action, detail):
+        if confirmed:
+            return True, ""
+        answer = confirmer(action, detail)
+        if isinstance(answer, str):
+            return False, answer
+        if answer:
             return True, ""
         return False, f"Cancelled: '{action}' was not confirmed."
 

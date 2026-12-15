@@ -6,7 +6,7 @@ from core.config import load_device_config
 
 load_dotenv(override=True)
 
-def _client() -> OpenAI:
+def _client(timeout: float = 10.0) -> OpenAI:
     load_dotenv(override=True)
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
@@ -14,7 +14,7 @@ def _client() -> OpenAI:
             "OPENAI_API_KEY is not set. Create .env from .env.example, "
             "or use assist mode for local-only commands."
         )
-    return OpenAI(api_key=api_key)
+    return OpenAI(api_key=api_key, timeout=timeout, max_retries=0)
 
 SYSTEM_PROMPT = """
 You are Jarvis, a local Windows desktop assistant.
@@ -122,10 +122,10 @@ Allowed folders: {folders}
 """
 
 
-def llm_route(command: str) -> dict:
+def llm_route(command: str, timeout: float = 10.0) -> dict:
     context = get_available_context()
 
-    response = _client().chat.completions.create(
+    response = _client(timeout).chat.completions.create(
         model=os.getenv("JARVIS_MODEL", "gpt-4.1-mini"),
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
