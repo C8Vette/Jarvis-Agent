@@ -111,3 +111,9 @@ def test_llm_route_has_a_timeout_and_no_retries(monkeypatch):
     with pytest.raises(RuntimeError):
         llm_router.llm_route("open something", timeout=4.0)
     assert seen["timeout"] == 4.0 and seen["max_retries"] == 0
+
+
+@pytest.mark.parametrize("text", ["be brief", "Daily."])
+def test_everyday_words_skip_the_fast_path(dispatched, text):
+    assert router.fast_route(text) is None
+    assert dispatched == []

@@ -151,7 +151,9 @@ def _target(arguments: str) -> str:
         return ""
     if not isinstance(value, dict):
         return ""
-    target = value.get("target", "")
+    target = value.get("target")
+    if target is None:
+        return ""
     return target if isinstance(target, str) else str(target)
 
 
@@ -204,6 +206,8 @@ def think(text: str, history: list, follow_up: bool, deadline: float, client=Non
 
         message = response.choices[0].message
         tool_calls = getattr(message, "tool_calls", None) or []
+        if IGNORE in (message.content or "") and not actions:
+            return BrainResult(IGNORE, [])  # not meant for him: never act on it, whatever else it asked for
         if not tool_calls or round_number == MAX_TOOL_ROUNDS:
             reply = (message.content or "").strip()
             if IGNORE in reply and not actions:

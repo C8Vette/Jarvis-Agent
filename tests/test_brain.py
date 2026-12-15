@@ -225,3 +225,16 @@ def test_tools_cover_every_action():
 
 def test_empty_reply_with_nothing_done_falls_back(handlers):
     assert think(FakeClient(text_reply("")), "hmm") is None
+
+
+def test_ignored_speech_runs_no_tools_even_if_the_model_asks(handlers):
+    client = FakeClient(tool_reply(("add_task", {"target": "x"}), content=IGNORE), text_reply("Done."))
+    result = think(client, "so then he added it", follow_up=True)
+    assert handlers == []
+    assert result.reply == IGNORE
+
+
+def test_null_target_becomes_empty(handlers):
+    client = FakeClient(tool_reply(("add_task", {"target": None})), text_reply("Done."))
+    think(client, "add one")
+    assert handlers == [("add_task", "")]

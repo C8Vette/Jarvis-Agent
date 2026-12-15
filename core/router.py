@@ -58,6 +58,9 @@ _BRIEF_PHRASES = {
     "what schoolwork do i have?",
 }
 
+# Everyday words ("be brief" means keep it short) that the brain should judge, not the fast path.
+_NOT_FAST_BRIEF_PHRASES = {"be brief", "brief", "daily"}
+
 _OPEN_VERBS = r"(?<!\w)(?:open|launch|show|pull|go|bring|start|run)(?!\w)"
 _MODE_NAMES = r"(?:command|conversation|push\s+to\s+talk|push-to-talk|push_to_talk|assist|cheap|realtime|real\s+time)"
 
@@ -532,7 +535,7 @@ def fast_route(command: str) -> str | None:
     sentinel = _route_sentinel(text, command)
     if sentinel is not None:
         return sentinel
-    if text in _BRIEF_PHRASES:
+    if text in _BRIEF_PHRASES - _NOT_FAST_BRIEF_PHRASES:
         return _dispatch_action("daily_brief", "", command)
     match = re.match(r"^(?:open|launch|start)\s+(?:up\s+)?(?P<name>.+)$", text)
     if match:
