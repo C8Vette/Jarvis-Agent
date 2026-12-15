@@ -118,6 +118,11 @@ STOP_CUES = (
     "dismissed",
 )
 STOP_CUE_MAX_WORDS = 8
+# "Turn off" / "shut down" only when nothing follows but filler: "turn off the music" is a command.
+STOP_PATTERNS = (
+    r"\b(?:turn|shut)\s+(?:yourself\s+)?(?:off|down)(?:\s+(?:now|please|for now|for a bit|then))*$",
+    r"\b(?:be quiet|stop talking|shut up|go away|leave me alone)\b",
+)
 
 
 def _is_stop_request(normalized: str) -> bool:
@@ -128,7 +133,9 @@ def _is_stop_request(normalized: str) -> bool:
     if not words or len(words) > STOP_CUE_MAX_WORDS:
         return False
     sentence = f" {' '.join(words)} "
-    return " ".join(words) in STOP_SESSION_PHRASES or any(f" {cue} " in sentence for cue in STOP_CUES)
+    if " ".join(words) in STOP_SESSION_PHRASES or any(f" {cue} " in sentence for cue in STOP_CUES):
+        return True
+    return any(re.search(pattern, " ".join(words)) for pattern in STOP_PATTERNS)
 
 
 def decide_intent(text: str, mode: ModeSettings, has_history: bool = False) -> IntentDecision:

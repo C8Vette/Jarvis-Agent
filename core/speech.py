@@ -46,7 +46,10 @@ def transcribe_audio(audio: np.ndarray, sample_rate: int = SAMPLE_RATE) -> str:
     try:
         write_wav(path, audio, sample_rate)
         with path.open("rb") as audio_file:
-            response = client.audio.transcriptions.create(model=model, file=audio_file)
+            # Telling Whisper the language stops it "hearing" other scripts in background noise.
+            language = os.getenv("JARVIS_TRANSCRIBE_LANGUAGE", "en").strip()
+            options = {"language": language} if language else {}
+            response = client.audio.transcriptions.create(model=model, file=audio_file, **options)
         return getattr(response, "text", "").strip()
     finally:
         try:

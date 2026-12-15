@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from core.chat import chat_response
+from core.chat import _local_chat_response, chat_response
 from core.intent import IntentDecision, decide_intent
 from core.modes import ModeSettings, load_mode_settings
 from core.router import route_command
@@ -75,9 +75,12 @@ class AssistantSession:
         return self.mode
 
     def _small_talk_response(self, text: str) -> str:
-        if self.mode.name == "conversation":
-            return chat_response(text, self.turns, allow_llm=False)
-        return line("ready")
+        if self.mode.name != "conversation":
+            return line("ready")
+        if self.turns and self.mode.use_llm_router:
+            # "Yeah" or "okay" mid-conversation answers what he just said, so the AI needs to see it.
+            return chat_response(text, self.turns, allow_llm=True)
+        return _local_chat_response(text) or line("ready")
 
 
 def _router_missed_command(response: str) -> bool:

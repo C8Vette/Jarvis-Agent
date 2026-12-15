@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import time
 from dataclasses import dataclass
 
@@ -10,6 +11,7 @@ import numpy as np
 from rich.console import Console
 
 from core.assistant import AssistantSession
+from core.chat import IGNORE
 from core.config import load_device_config
 from core.persona import line
 from core.speech import SAMPLE_RATE, Speaker, transcribe_audio
@@ -122,6 +124,15 @@ def _require_audio_stack():
         ) from exc
 
     return sd, Model, openwakeword.utils
+
+
+def make_console_safe() -> None:
+    """Print characters the console can't show as '?' instead of crashing (a transcript can contain anything)."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
 
 
 def play_cue(frequency: int, duration_ms: int, enabled: bool = True) -> None:
@@ -290,6 +301,10 @@ def _handle_command(session: AssistantSession, speaker: Speaker, command: str) -
         console.print(f"[bold green]You:[/bold green] {command}")
         console.print("[dim]Thinking...[/dim]")
         response = session.process_text(command)
+        if response == IGNORE:
+            console.print("[dim](Not meant for me; going quiet.)[/dim]\n")
+            send_voice_state("idle")
+            return speaker
 
     console.print(f"[bold blue]Jarvis:[/bold blue] {response}\n")
     if session.should_speak:
@@ -326,7 +341,7 @@ def _run_conversation_session(stream, settings: VoiceSettings, speech_threshold:
         turns += 1
         stop_after_response = session.is_stop_phrase(command)
         speaker = _handle_command(session, speaker, command)
-        if stop_after_response:
+        if stop_after_response or (session.turns and session.turns[-1].response == IGNORE):
             break
         # Start the follow-up window once he has finished speaking, not when he heard you.
         last_heard = time.monotonic()
@@ -337,6 +352,7 @@ def _run_conversation_session(stream, settings: VoiceSettings, speech_threshold:
 
 def run_voice_loop(mode_name: str | None = None) -> None:
     """Start the always-on wake-word loop."""
+    make_console_safe()
     sd, Model, oww_utils = _require_audio_stack()
     settings = VoiceSettings.from_config()
     speaker = Speaker()
@@ -411,6 +427,7 @@ def run_voice_loop(mode_name: str | None = None) -> None:
 
 def run_push_to_talk_loop(mode_name: str | None = None) -> None:
     """Terminal-friendly push-to-talk mode until a real tray hotkey exists."""
+    make_console_safe()
     sd, _, _ = _require_audio_stack()
     settings = VoiceSettings.from_config()
     speaker = Speaker()

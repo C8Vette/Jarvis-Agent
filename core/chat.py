@@ -11,6 +11,17 @@ from core.config import load_user_config
 from core.persona import address, line, persona_prompt, time_context
 
 
+# Returned by the AI when a follow-up wasn't meant for Jarvis (people talking nearby, TV).
+IGNORE = "[not for me]"
+IGNORE_RULE = (
+    "\nYou are listening for follow-ups after he spoke to you, and your microphone also hears the room. "
+    "If this speech is not meant for you, reply with exactly " + IGNORE + " and nothing else. "
+    "Signs it is not for you: he is talking to someone else (a partner, a friend, a call), explaining a film, "
+    "show or game to another person, refers to things you could not have seen or done (\"the girl you saw\"), "
+    "or it sounds like a TV or video. "
+    "When he tells you his own news or asks you something, it is meant for you: answer normally."
+)
+
 LOCAL_CHAT_RESPONSES = {
     "how are you": "Running smoothly, {address}, and entirely at your disposal.",
     "how are you doing": "All systems in good order, {address}. And yourself?",
@@ -55,8 +66,10 @@ def _local_chat_response(prompt: str) -> str:
 
 def build_chat_messages(prompt: str, history: Iterable[object], now: datetime, user_config: dict) -> list[dict]:
     name = user_config.get("profile", {}).get("name", "the user")
+    history = list(history)
+    spoken_follow_up = bool(history) and getattr(history[-1], "source", "") == "voice"
     recent_messages = []
-    for turn in list(history)[-6:]:
+    for turn in history[-6:]:
         user_text = getattr(turn, "user_text", "")
         response = getattr(turn, "response", "")
         if user_text:
@@ -65,6 +78,8 @@ def build_chat_messages(prompt: str, history: Iterable[object], now: datetime, u
             recent_messages.append({"role": "assistant", "content": response})
 
     system = persona_prompt(name, address(user_config)) + "\nCurrent time: " + time_context(now)
+    if spoken_follow_up:
+        system += IGNORE_RULE
     return [
         {"role": "system", "content": system},
         *recent_messages,
