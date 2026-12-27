@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import sys
 import time
+from collections import deque
 from dataclasses import dataclass
 
 import numpy as np
@@ -235,6 +236,40 @@ def effective_speech_threshold(settings: VoiceSettings, noise_floor: float) -> i
     return max(settings.min_speech_rms_threshold, dynamic_threshold)
 
 
+class MicLevels:
+    """How loud the room is, kept up to date while Jarvis waits for the wake word.
+
+    Measuring only once at startup meant one noisy moment left him half-deaf until a restart.
+    """
+
+    WINDOW_FRAMES = 150  # 12 s of 80 ms frames
+    WAKE_FRAMES = 25  # the last 2 s hold "hey Jarvis" itself, so they aren't room noise
+    MIN_NOISE_FRAMES = 25  # below this, trust the startup measurement
+
+    def __init__(self, startup_noise_floor: float) -> None:
+        self._startup = startup_noise_floor
+        self._levels: deque[float] = deque(maxlen=self.WINDOW_FRAMES + self.WAKE_FRAMES)
+
+    def add(self, frame: np.ndarray) -> None:
+        self._levels.append(_rms(frame))
+
+    @property
+    def noise_floor(self) -> float:
+        room = list(self._levels)[: -self.WAKE_FRAMES]
+        return float(np.median(room)) if len(room) >= self.MIN_NOISE_FRAMES else self._startup
+
+    def speech_threshold(self, settings: VoiceSettings) -> int:
+        """How loud he must be to count as speaking, judged just after the wake word."""
+        threshold = effective_speech_threshold(settings, self.noise_floor)
+        if settings.speech_rms_threshold > 0 or not self._levels:
+            return threshold
+        # He was just heard saying "hey Jarvis": half that loudness must be enough. But stay above
+        # the noise, or the noise itself counts as speech and the recording never ends.
+        wake_loudness = max(list(self._levels)[-self.WAKE_FRAMES :])
+        reachable = max(0.5 * wake_loudness, 1.2 * self.noise_floor, settings.min_speech_rms_threshold)
+        return min(threshold, int(reachable))
+
+
 def record_command(stream, settings: VoiceSettings, speech_threshold: int) -> np.ndarray:
     max_record_frames = int(SAMPLE_RATE * settings.command_seconds)
     max_wait_frames = int(SAMPLE_RATE * settings.start_timeout_seconds)
@@ -400,9 +435,11 @@ def run_voice_loop(mode_name: str | None = None) -> None:
             console.print(
                 f"[dim]Mic noise floor: {noise_floor:.0f}. Speech threshold: {speech_threshold}.[/dim]"
             )
+            levels = MicLevels(noise_floor)
             known_models_printed = False
             while True:
                 frame, _ = stream.read(frame_size)
+                levels.add(frame.reshape(-1))
                 prediction = model.predict(frame.reshape(-1))
 
                 if not known_models_printed:
@@ -417,7 +454,11 @@ def run_voice_loop(mode_name: str | None = None) -> None:
                     continue
 
                 last_activation = now
-                console.print(f"[green]Wake word detected[/green] ({score:.2f})")
+                speech_threshold = levels.speech_threshold(settings)
+                console.print(
+                    f"[green]Wake word detected[/green] ({score:.2f}) "
+                    f"[dim]Room noise: {levels.noise_floor:.0f}. Speech threshold: {speech_threshold}.[/dim]"
+                )
                 send_voice_state("listening")
                 session.refresh_mode()
                 if settings.prompt_after_wake:
