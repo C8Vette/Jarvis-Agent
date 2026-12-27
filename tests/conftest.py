@@ -38,6 +38,14 @@ def _offline(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _voice_studio_stays_closed(monkeypatch):
+    """No test opens the real Voice Studio app."""
+    import core.voice
+
+    monkeypatch.setattr(core.voice, "keep_voice_studio_ready", lambda **kwargs: None)
+
+
+@pytest.fixture(autouse=True)
 def _fresh_history():
     import core.assistant
 

@@ -77,7 +77,7 @@ ELEVENLABS_API_KEY=
 ELEVENLABS_VOICE_ID=
 ```
 
-[Voice Studio](https://github.com/debpalash/VoiceStudio) is an open-source voice app that runs on your own PC, so its voices can't be withdrawn. Install it, save a voice called `Jarvis` in it, then set `tts.fallback_provider: voicestudio` to use it whenever ElevenLabs can't speak (or `provider` to use it all the time). It must be open; if it isn't, Jarvis uses the plain local voice. To change the voice name or address:
+[Voice Studio](https://github.com/debpalash/VoiceStudio) is an open-source voice app that runs on your own PC, so its voices can't be withdrawn. Install it, save a voice called `Jarvis` in it, then set `tts.fallback_provider: voicestudio` to use it whenever ElevenLabs can't speak (or `provider` to use it all the time). Voice mode opens the Microsoft Store version by itself, without a window, and keeps it on while Jarvis runs; it closes about 10 minutes after he stops. If it isn't open, Jarvis uses the plain local voice. To change the voice name or address:
 
 ```yaml
 tts:

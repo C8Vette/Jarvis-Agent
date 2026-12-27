@@ -17,6 +17,7 @@ from core.confirm import use_spoken_confirmation
 from core.config import load_device_config
 from core.persona import line
 from core.speech import SAMPLE_RATE, Speaker, transcribe_audio
+from core.voice_studio import keep_voice_studio_ready
 from sentinel.link import send_voice_state
 
 console = Console()
@@ -402,6 +403,7 @@ def run_voice_loop(mode_name: str | None = None) -> None:
     make_console_safe()
     use_spoken_confirmation()
     sd, Model, oww_utils = _require_audio_stack()
+    keep_voice_studio_ready(say=console.print)
     settings = VoiceSettings.from_config()
     speaker = Speaker()
     session = AssistantSession(mode_name=mode_name, source="voice")
