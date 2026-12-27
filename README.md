@@ -64,7 +64,7 @@ Voice tuning lives in `config/device.yaml` under `voice:`. Environment variables
 TTS tuning lives in `config/device.yaml` under `tts:`. Windows speech is the default stable provider. ElevenLabs is available as an optional provider when the selected voice is API-eligible.
 
 - `JARVIS_TTS_ENABLED`: enable or disable spoken responses
-- `JARVIS_TTS_PROVIDER`: `windows`, `local`, `pyttsx3`, `elevenlabs`, or `none`
+- `JARVIS_TTS_PROVIDER`: `windows`, `local`, `pyttsx3`, `elevenlabs`, `voicestudio`, or `none`
 - `JARVIS_TTS_RATE`: local `pyttsx3` speech rate
 - `ELEVENLABS_API_KEY`: API key for ElevenLabs
 - `ELEVENLABS_VOICE_ID`: ElevenLabs voice ID
@@ -75,6 +75,15 @@ Put ElevenLabs secrets in `.env`, not in `config/device.yaml`:
 ```env
 ELEVENLABS_API_KEY=
 ELEVENLABS_VOICE_ID=
+```
+
+[Voice Studio](https://github.com/debpalash/VoiceStudio) is an open-source voice app that runs on your own PC, so its voices can't be withdrawn. Install it, save a voice called `Jarvis` in it, then set `tts.fallback_provider: voicestudio` to use it whenever ElevenLabs can't speak (or `provider` to use it all the time). It must be open; if it isn't, Jarvis uses the plain local voice. To change the voice name or address:
+
+```yaml
+tts:
+  voicestudio:
+    voice: Jarvis
+    url: http://127.0.0.1:3900/elevenlabs
 ```
 
 Test configured TTS without starting voice mode:
@@ -284,6 +293,7 @@ Jarvis also keeps one short pending conversation turn in memory. If he asks for 
 These commands update `config/device.yaml` so they are available to the current voice session and future runs:
 
 - `use ElevenLabs voice`
+- `use Voice Studio`
 - `use Windows voice`
 - `use local voice`
 - `mute Jarvis`

@@ -9,6 +9,8 @@ PROVIDER_ALIASES = {
     "eleven labs": "elevenlabs",
     "11labs": "elevenlabs",
     "11 labs": "elevenlabs",
+    "voicestudio": "voicestudio",
+    "voice studio": "voicestudio",
     "windows": "windows",
     "system": "windows",
     "default": "windows",
@@ -31,7 +33,7 @@ def _load_tts_config() -> tuple[dict, dict]:
 def set_tts_provider(target: str) -> str:
     provider = PROVIDER_ALIASES.get(target.strip().lower())
     if not provider:
-        supported = ", ".join(["elevenlabs", "windows", "local", "none"])
+        supported = ", ".join(["elevenlabs", "voicestudio", "windows", "local", "none"])
         return f"I do not recognize that voice provider. Supported providers: {supported}."
 
     config, tts = _load_tts_config()

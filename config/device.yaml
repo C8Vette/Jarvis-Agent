@@ -46,7 +46,7 @@ voice:
 tts:
   enabled: true
   provider: elevenlabs
-  fallback_provider: local
+  fallback_provider: voicestudio
   local:
     rate: 185
   elevenlabs:

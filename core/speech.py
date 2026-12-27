@@ -71,12 +71,15 @@ class TTSSettings:
     elevenlabs_output_format: str = "pcm_16000"
     elevenlabs_stability: float = 0.45
     elevenlabs_similarity_boost: float = 0.75
+    voicestudio_url: str = "http://127.0.0.1:3900/elevenlabs"
+    voicestudio_voice: str = "Jarvis"
 
     @classmethod
     def from_config(cls) -> "TTSSettings":
         config = load_device_config().get("tts", {})
         local = config.get("local", {})
         elevenlabs = config.get("elevenlabs", {})
+        voicestudio = config.get("voicestudio", {}) or {}
         active_voice = str(elevenlabs.get("active_voice", "")).strip()
         profiles = elevenlabs.get("profiles", {})
         profile_voice_id = ""
@@ -97,6 +100,8 @@ class TTSSettings:
             elevenlabs_output_format=str(elevenlabs.get("output_format", "pcm_16000")),
             elevenlabs_stability=float(elevenlabs.get("stability", 0.45)),
             elevenlabs_similarity_boost=float(elevenlabs.get("similarity_boost", 0.75)),
+            voicestudio_url=str(voicestudio.get("url") or cls.voicestudio_url),
+            voicestudio_voice=str(voicestudio.get("voice") or cls.voicestudio_voice),
         )
 
         settings.enabled = _env_bool("JARVIS_TTS_ENABLED", settings.enabled)
@@ -122,6 +127,22 @@ def _env_bool(name: str, default: bool) -> bool:
 def _env_int(name: str, default: int) -> int:
     value = os.getenv(name)
     return default if value is None else int(value)
+
+
+def play_pcm(audio: bytes) -> None:
+    """Play mono 16-bit PCM at SAMPLE_RATE and wait for it to finish."""
+    import winsound
+
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+        path = Path(tmp.name)
+    try:
+        write_wav(path, np.frombuffer(audio, dtype=np.int16), SAMPLE_RATE)
+        winsound.PlaySound(str(path), winsound.SND_FILENAME)
+    finally:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 class TTSProvider:
@@ -278,19 +299,7 @@ class ElevenLabsProvider(TTSProvider):
 
     def _play_audio(self, audio: bytes) -> None:
         if self._settings.elevenlabs_output_format.startswith("pcm_"):
-            samples = np.frombuffer(audio, dtype=np.int16)
-            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-                path = Path(tmp.name)
-            try:
-                write_wav(path, samples, SAMPLE_RATE)
-                import winsound
-
-                winsound.PlaySound(str(path), winsound.SND_FILENAME)
-            finally:
-                try:
-                    path.unlink(missing_ok=True)
-                except OSError:
-                    pass
+            play_pcm(audio)
             return
 
         # Fallback for non-PCM formats: let Windows pick the default player.
@@ -301,6 +310,60 @@ class ElevenLabsProvider(TTSProvider):
         os.startfile(path)
 
 
+class VoiceStudioProvider(TTSProvider):
+    """Voice Studio, an open-source voice app running on this PC. It accepts ElevenLabs-style
+    requests, needs no key from the same machine, and its voices can't be withdrawn."""
+
+    name = "voicestudio"
+    # Connecting to an app on this PC is instant when it's open. Speaking can take a while:
+    # after a quiet spell it loads its voice model first.
+    CHECK_TIMEOUT = httpx.Timeout(3.0, connect=0.5)
+    SPEAK_TIMEOUT = httpx.Timeout(60.0, connect=0.5)
+
+    def __init__(self, settings: TTSSettings) -> None:
+        self._url = settings.voicestudio_url.rstrip("/")
+        self._voice = settings.voicestudio_voice.strip()
+        self._voice_id = ""
+        self.last_error = ""
+
+    def available(self) -> bool:
+        self._voice_id = ""
+        try:
+            response = httpx.get(f"{self._url}/v1/voices", timeout=self.CHECK_TIMEOUT)
+            response.raise_for_status()
+            voices = response.json().get("voices", [])
+        except Exception as exc:
+            self.last_error = f"Voice Studio isn't answering (is it open?): {exc}"
+            return False
+
+        wanted = self._voice.lower()
+        for voice in voices:
+            if wanted in {str(voice.get("name", "")).strip().lower(), str(voice.get("voice_id", "")).lower()}:
+                self._voice_id = str(voice["voice_id"])
+                self.last_error = ""
+                return True
+        self.last_error = f'Voice Studio has no voice called "{self._voice}"'
+        return False
+
+    def say(self, text: str) -> bool:
+        if not self._voice_id and not self.available():
+            return False
+        try:
+            response = httpx.post(
+                f"{self._url}/v1/text-to-speech/{self._voice_id}",
+                params={"output_format": f"pcm_{SAMPLE_RATE}"},
+                json={"text": text},
+                timeout=self.SPEAK_TIMEOUT,
+            )
+            response.raise_for_status()
+            play_pcm(response.content)
+            self.last_error = ""
+            return True
+        except Exception as exc:
+            self.last_error = str(exc)
+            return False
+
+
 class Speaker:
     """Config-driven TTS facade with provider fallback."""
 
@@ -308,15 +371,18 @@ class Speaker:
         self.settings = settings or TTSSettings.from_config()
         self.primary = self._build_provider(self.settings.provider)
         self.fallback = self._build_provider(self.settings.fallback_provider)
+        self.providers = [self.primary, self.fallback]
+        if self.fallback.name in {"elevenlabs", "voicestudio"}:
+            # Both can fail (no internet, app closed), so the plain voice still backs them up.
+            self.providers.append(self._build_provider("local"))
         self.last_error = ""
         self.last_provider_used = ""
 
     @property
     def provider_name(self) -> str:
-        if self.primary.available():
-            return self.primary.name
-        if self.fallback.available():
-            return self.fallback.name
+        for provider in self.providers:
+            if provider.available():
+                return provider.name
         return "none"
 
     @property
@@ -324,11 +390,7 @@ class Speaker:
         active = self.provider_name
         status = f"{active} (requested: {self.primary.name}, fallback: {self.fallback.name})"
         if active == "none":
-            errors = []
-            if self.primary.last_error:
-                errors.append(f"{self.primary.name}: {self.primary.last_error}")
-            if self.fallback.last_error:
-                errors.append(f"{self.fallback.name}: {self.fallback.last_error}")
+            errors = [f"{provider.name}: {provider.last_error}" for provider in self.providers if provider.last_error]
             if errors:
                 status += " unavailable: " + "; ".join(errors)
         return status
@@ -343,6 +405,8 @@ class Speaker:
             return WindowsSpeechProvider(self.settings)
         if normalized in {"elevenlabs", "eleven_labs", "11labs"}:
             return ElevenLabsProvider(self.settings)
+        if normalized in {"voicestudio", "voice_studio", "voice studio"}:
+            return VoiceStudioProvider(self.settings)
         return NullTTSProvider()
 
     def say(self, text: str) -> bool:
@@ -351,24 +415,13 @@ class Speaker:
         if not self.settings.enabled or not text.strip():
             return True
 
-        if self.primary.available():
-            if self.primary.say(text):
-                self.last_provider_used = self.primary.name
+        errors = []
+        for provider in self.providers:
+            if provider.available() and provider.say(text):
+                self.last_provider_used = provider.name
+                self.last_error = "; ".join(errors)
                 return True
-            if self.primary.last_error:
-                self.last_error = f"{self.primary.name}: {self.primary.last_error}"
-        elif self.primary.last_error:
-            self.last_error = f"{self.primary.name}: {self.primary.last_error}"
-
-        if self.fallback.available():
-            if self.fallback.say(text):
-                self.last_provider_used = self.fallback.name
-                return True
-            if self.fallback.last_error:
-                fallback_error = f"{self.fallback.name}: {self.fallback.last_error}"
-                self.last_error = f"{self.last_error}; {fallback_error}" if self.last_error else fallback_error
-        elif self.fallback.last_error:
-            fallback_error = f"{self.fallback.name}: {self.fallback.last_error}"
-            self.last_error = f"{self.last_error}; {fallback_error}" if self.last_error else fallback_error
-
+            if provider.last_error:
+                errors.append(f"{provider.name}: {provider.last_error}")
+        self.last_error = "; ".join(errors)
         return False

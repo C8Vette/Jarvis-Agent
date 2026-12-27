@@ -82,7 +82,7 @@ Rules:
 - Choose list_projects when the user asks what projects they have.
 - Choose set_project_status when the user asks to change a project's status.
 - Choose set_project_next_action when the user asks to set or update a project's next action.
-- Choose set_tts_provider when the user asks to switch voices or use ElevenLabs, Windows, or local TTS.
+- Choose set_tts_provider when the user asks to switch voices or use ElevenLabs, Voice Studio (target: voicestudio), Windows, or local TTS.
 - Choose set_tts_enabled when the user asks to mute, unmute, turn on, or turn off spoken responses.
 - Choose tts_status when the user asks what voice or text-to-speech provider is configured.
 - Choose set_elevenlabs_voice when the user asks to switch to a named configured ElevenLabs voice.

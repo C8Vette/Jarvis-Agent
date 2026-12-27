@@ -68,7 +68,7 @@ TOOL_HINTS = {
     "list_projects": NO_TARGET,
     "set_project_status": " Target: \"<project> to <status>\".",
     "set_project_next_action": " Target: \"<project> to <next action>\".",
-    "set_tts_provider": " Target: elevenlabs, windows or local.",
+    "set_tts_provider": " Target: elevenlabs, voicestudio (Voice Studio, the voice app on this PC), windows or local.",
     "set_tts_enabled": " Mutes or unmutes your spoken replies. Target: on or off.",
     "tts_status": NO_TARGET,
     "set_elevenlabs_voice": " Target: the configured voice name.",

@@ -441,6 +441,9 @@ def _local_route(text: str, command: str):
     if re.search(r"\b(?:use|switch to|enable|turn on)\b.*\b(?:elevenlabs|eleven labs|11labs|11 labs)\b", text):
         return _dispatch_action("set_tts_provider", "elevenlabs", command)
 
+    if re.match(r"^(?:use|switch to|enable|turn on)\s+(?:the\s+)?voice\s?studio\b", text):
+        return _dispatch_action("set_tts_provider", "voicestudio", command)
+
     voice_match = re.match(
         r"^(?:use|switch to|set)\s+(?:the\s+)?(?:elevenlabs|eleven labs|11labs|11 labs)?\s*voice\s+(?:to\s+)?(.+)$",
         command,
