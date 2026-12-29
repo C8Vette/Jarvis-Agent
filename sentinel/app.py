@@ -339,7 +339,7 @@ class SentinelTray(QSystemTrayIcon):
         self.wear(window.painter)
 
     def wear(self, painter: SentinelPainter) -> None:
-        self._base = QPixmap.fromImage(render_to_image(painter, 26, LOOKS["idle"])).scaled(
+        self._base = QPixmap.fromImage(render_to_image(painter, 26, LOOKS["idle"], mood=painter.icon_mood)).scaled(
             32, 32, Qt.KeepAspectRatio, Qt.SmoothTransformation)
         badge, self._badge = max(self._badge, 0), -1
         self.refresh(badge)

@@ -704,12 +704,25 @@ const renderSentinelLook = (look) => {
   });
 };
 
-// Saves the look without redrawing the page, so unsaved edits elsewhere survive.
-const saveSentinelLook = async (look) => {
+// Saves the look without redrawing the page, so unsaved edits elsewhere survive. Looks picked in
+// quick succession are saved one after another, so the last one picked is the one that stays.
+let sentinelLookWanted = null;
+let sentinelLookSaves = Promise.resolve();
+const saveSentinelLook = (look) => {
+  sentinelLookWanted = look;
+  sentinelLookSaves = sentinelLookSaves.then(() => sendSentinelLook(look)).catch((error) => {
+    renderSentinelLook(state.sentinel?.look);
+    setStatus(error.message, true);
+  });
+};
+
+const sendSentinelLook = async (look) => {
+  if (look !== sentinelLookWanted) return; // a newer pick is waiting
   setStatus("Saving");
   const { device } = await api("/api/device", { method: "POST", body: JSON.stringify({ sentinel: { look } }) });
   state.device = device;
   state.sentinel = device.sentinel;
+  if (look !== sentinelLookWanted) return;
   renderSentinelLook(device.sentinel.look);
   setStatus(state.sentinel_running ? "Saved" : "Saved. You'll see it when the Sentinel is running.");
 };
@@ -977,12 +990,7 @@ document.addEventListener("DOMContentLoaded", () => {
   ])));
   $("addVoiceProfile").addEventListener("click", () => $("voiceProfilesList").append(voiceProfileRow()));
   document.querySelectorAll('input[name="sentinelLook"]').forEach((input) => {
-    input.addEventListener("change", () => {
-      saveSentinelLook(input.value).catch((error) => {
-        renderSentinelLook(state.sentinel?.look);
-        setStatus(error.message, true);
-      });
-    });
+    input.addEventListener("change", () => saveSentinelLook(input.value));
   });
   $("saveSentinel").addEventListener("click", () => {
     saveDevice({ sentinel: readSentinel() }).catch((error) => setStatus(error.message, true));

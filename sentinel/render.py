@@ -71,6 +71,8 @@ def _rotate(p, ay: float, ax: float) -> tuple[float, float, float]:
 class SentinelPainter:
     """The wireframe body. Other looks (sentinel/looks.py) replace `_paint_body` and keep the rest."""
 
+    icon_mood = "idle"  # the mood that is easiest to see at tray size
+
     def __init__(self, seed: int = 7, colour: tuple[int, int, int] = CYAN) -> None:
         self.colour = colour
         rng = random.Random(seed)

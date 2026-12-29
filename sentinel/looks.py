@@ -40,6 +40,8 @@ def make_painter(look: str) -> SentinelPainter:
 class CloudPainter(SentinelPainter):
     """OpenUltron's living cloud, with Jarvis's eye looking out of it or on its own."""
 
+    icon_mood = "speaking"  # idle is too dark to see that small
+
     def __init__(self, eye: bool, seed: int = 7) -> None:
         super().__init__(seed, colour=(255, 90, 70))
         self.eye = eye
@@ -49,13 +51,16 @@ class CloudPainter(SentinelPainter):
 
     def _paint_body(self, p: QPainter, cx: float, cy: float, R: float, look: Look, gaze: tuple[float, float],
                     t: float, dt: float, voice: float, mood: str) -> None:
-        self._fade_to(mood, dt)
+        if dt:
+            self._fade_to(mood, dt)
+        # A still picture, like the tray icon, shows one mood and leaves his own alone.
+        showing = self.mix if dt else {mood: 1.0}
         half = R * LOOP_SCALE
         area = QRectF(cx - half, cy - half, half * 2, half * 2)
         p.save()
         p.setRenderHint(QPainter.SmoothPixmapTransform, True)
         p.setCompositionMode(QPainter.CompositionMode_Plus)
-        for name, share in self.mix.items():
+        for name, share in showing.items():
             frames = self.loops[name]
             position = t / MOOD_LOOPS[name][1]
             blend = position % 1.0
@@ -69,8 +74,6 @@ class CloudPainter(SentinelPainter):
             self._paint_eye(p, cx, cy, R, look, gaze, voice)
 
     def _fade_to(self, mood: str, dt: float) -> None:
-        if mood not in self.loops:
-            mood = "idle"
         if not self.mix:
             self.mix = {mood: 1.0}
             return

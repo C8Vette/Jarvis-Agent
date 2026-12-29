@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication
 
 import sentinel.app as app
 import sentinel.looks as looks
+from sentinel.behavior import VoiceState
 from sentinel.render import LOOKS, RED, SentinelPainter, canvas_side, render_to_image
 from sentinel.settings import SENTINEL_LOOKS, SentinelSettings
 
@@ -26,7 +27,6 @@ def painters(qapp):
 
 
 def draw(painter, mood, size=120, **options):
-    painter.mix = {}
     voice = 0.5 if mood == "speaking" else 0.0
     return render_to_image(painter, size, LOOKS[mood], t=2.0, voice=voice, mood=mood, **options)
 
@@ -104,16 +104,9 @@ def test_the_loop_is_mid_warp_invisible(painters):
     assert len(seen) < 150
 
 
-def test_a_new_painter_shows_the_current_mood_at_once(painters):
-    painter = painters["orb"]
-    painter.mix = {}
-    render_to_image(painter, 120, LOOKS["speaking"], mood="speaking")
-    assert painter.mix == {"speaking": 1.0}
-
-
 def test_moods_fade_into_each_other(painters):
     painter = painters["orb"]
-    draw(painter, "idle")
+    painter.mix = {"idle": 1.0}
     img = QImage(300, 300, QImage.Format_ARGB32_Premultiplied)
     img.fill(Qt.transparent)
     qp = QPainter(img)
@@ -198,3 +191,23 @@ def test_the_window_paints_the_mood_he_is_in(window, monkeypatch):
     window.grab()
     window.hide()
     assert moods and set(moods) == {window._frame.look} == {"alert"}
+
+
+@pytest.mark.parametrize("look", ["orb", "cloud"])
+def test_a_look_picked_while_he_speaks_shows_him_speaking_at_once(window, look):
+    window.behavior.set_voice_state(VoiceState.SPEAKING, "Good evening, sir.")
+    window.save(look=look)
+    window._last_tick -= 0.05
+    window._tick()
+    window.grab()
+    window.hide()
+    assert window.painter.mix == {"speaking": 1.0}
+
+
+@pytest.mark.parametrize("look", SENTINEL_LOOKS)
+def test_his_tray_icon_is_easy_to_see(window, look):
+    if look != "classic":
+        window.save(look=look)
+    icon = window.tray.icon().pixmap(32, 32).toImage()
+    bright = [1 for _, _, c in pixels(icon, 1) if c.alpha() > 128 and max(c.red(), c.green(), c.blue()) > 170]
+    assert len(bright) >= 25
