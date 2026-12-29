@@ -1,6 +1,6 @@
 # Interrupting Jarvis, and voice ID (design)
 
-Date: 2026-12-29. Size: a project. Status: draft for Ethan's approval.
+Date: 2026-12-29. Size: a project. Status: draft for Ethan's approval (builder-checked).
 
 ## Why
 
@@ -63,7 +63,7 @@ For other people, Ethan chose **ignore them, with a guest mode**, over always ig
 - The player keeps using `winsound` (asynchronous play, then stop), because it follows whatever Windows' current sound output is.
 - The one exception is a non-PCM ElevenLabs format, which opens in the default player as today and can't be interrupted. The config uses PCM.
 - Fallback between providers is unchanged: if one can't produce audio, the next is tried.
-- The microphone is read on its own (a callback feeding a queue), so no audio is lost while a check runs. The queue is emptied when he starts a normal listen, so old audio is never treated as new speech.
+- The microphone is read on its own (a callback feeding a queue), so no audio is lost while a check runs. The queue is emptied only when he finishes thinking or speaking without being interrupted, so old audio is never treated as new speech. It is never emptied after a wake word: "Hey Jarvis, what about tomorrow?" in one breath keeps every word, idle or over him.
 
 ### 2. Noticing an interruption
 
@@ -79,7 +79,9 @@ While he speaks, three things are checked:
    - *Be quiet:* "stop", "enough", "quiet", "shut up", "never mind", plus today's stop phrases.
    - *Listen:* "Jarvis", "wait", "hold on", "actually".
 
-A short burst can't be matched to a voice, so anyone nearby could stop him with "stop". That's harmless: it only makes him quiet, and he does nothing else.
+A short burst can't be matched to a voice, so anyone nearby could stop him with one. That's harmless, because all it does is make him quiet: a *listen* word plays no tone, and he only goes on if the words that follow pass the voice check (part 4).
+
+If the wake word and a longer interruption both fire, the wake word wins, and the audio is kept either way.
 
 If he's asking a question, a quick "yes" during it doesn't count. He finishes, then listens as today.
 
@@ -88,7 +90,8 @@ If he's asking a question, a quick "yes" during it doesn't count. He finishes, t
 | What he heard | What he does |
 |---|---|
 | A longer interruption | Stops. Keeps recording from where Ethan started until he pauses, then handles it as the next request. |
-| "Hey Jarvis", or a *listen* word | Stops, plays the listening tone, listens. |
+| "Hey Jarvis" | Stops and keeps recording, so a request in the same breath is kept. He plays the listening tone only if Ethan pauses after it. |
+| A *listen* word | Stops and listens, with no tone. If nothing allowed follows, he goes quiet. |
 | A *be quiet* word, or a longer interruption that turns out to be a stop phrase | Stops and ends the conversation, with no spoken goodbye. |
 | He stopped, but it turns out not to be for him, or no words are found | Stays quiet and ends the conversation. He doesn't start the reply again. |
 
@@ -101,16 +104,18 @@ If he's asking a question, a quick "yes" during it doesn't count. He finishes, t
 **Learning.** Ethan says "Hey Jarvis, learn my voice". Jarvis says three short sentences, one at a time, and Ethan repeats each. One of them starts with "Hey Jarvis". He keeps only the voiceprint (256 numbers), never the recordings. A sentence that's too short or too quiet is asked again, up to twice, and then he gives up and keeps whatever voiceprint he had.
 
 **Checking.** Everything is checked on the PC, before anything is sent to OpenAI, so other people's speech is no longer uploaded.
-- *Wake word:* he ignores it only if the voice is clearly someone else's. "Hey Jarvis" is barely long enough to judge, so if he's unsure he listens.
-- *Each request and follow-up:* checked at the normal threshold. If it isn't Ethan, he drops it without a sound, keeps waiting, and doesn't extend the time he waits.
-- *Too short to judge* (under 0.8 s of speech): allowed, as part of a conversation Ethan's voice started.
-- *Threshold:* starts at OpenUltron's 0.30 and is adjusted from how well Ethan's own three sentences match each other. It's stored in the settings, and every score goes in the voice log so it can be tuned.
+- *Three answers:* a check says "Ethan", "someone else" or "couldn't tell". Couldn't tell covers clips with under 0.8 s of speech, a missing model and errors. Each rule below says what it does with that.
+- *Wake word:* ignored only if the voice is clearly someone else's (a score under 0.15). "Hey Jarvis" is barely long enough to judge, so if he's unsure he listens.
+- *Confirming the conversation:* it counts as Ethan's once any clip in it scores as Ethan. Until then, a request too short to judge is judged joined to the wake-word audio. If that still isn't enough, he asks for it again instead of acting. After that, short replies like "yes" are allowed.
+- *Each request and follow-up:* checked at the normal threshold.
+- *More than one voice in a recording:* the voice is checked in windows of about 1.5 s while recording. Only Ethan's voice keeps a recording going, so a video can't hold it open. The clip is cut to run from his first window to his last before it's uploaded. Another voice alone is dropped without a sound, and it doesn't use up or extend the time he waits. Two people talking at the same moment is best effort.
+- *Threshold:* 0.30, OpenUltron's tested value. Missing Ethan is the worse mistake, so learning may lower it, never raise it: to 0.05 under the lowest score among his own three sentences, but not below 0.25. Both numbers are settings, and every score goes in the voice log, so they can be tuned from real use.
 
-**If it breaks.** With no voiceprint, no model, or an error, everyone is let in, as today, and the log says so. Interrupting still works, on words alone.
+**If it breaks.** With no voiceprint, no model, or an error, ordinary requests are let in, as today, and the log says so. Interrupting still works, on words alone.
 
-**Only Ethan** may teach a new voice over an existing one, forget the voice, switch voice ID off, or start guest mode. By voice, that needs a clip long enough to judge that matches, even in guest mode. Typed commands and the Control Center count as Ethan.
+**Only Ethan** may teach a new voice over an existing one, forget the voice, switch voice ID off, or start guest mode. Once a voiceprint exists, doing these by voice needs a clip that scores as Ethan. "Couldn't tell" is refused, and he points to the Control Center. This holds in guest mode, when the model is broken, and when voice ID is switched off. Typed commands and the Control Center count as Ethan.
 
-**Confirm-first actions** (`require_confirmation`) follow the same rule once he has a voiceprint: a "yes" too short to judge gets "Say 'yes, go ahead, Jarvis' so I know it's you, sir". No confirm-first action runs by voice today, so this is for later ones.
+**Confirm-first actions** (`require_confirmation`) follow the same rule: a "yes" too short to judge gets "Say 'yes, go ahead, Jarvis' so I know it's you, sir", and that phrase counts as a yes. No confirm-first action runs by voice today, so this is for later ones.
 
 ### 5. Guest mode
 
@@ -140,7 +145,7 @@ This tab is the way back in if a cold changes Ethan's voice.
 ## Testing
 
 - Automatic tests use made-up audio and stand-ins for the models: no microphone, sound, downloads or network.
-- Cover: every row of the tables above; "yeah" and laughter; his own words; the turn limits; each fail-open case; the Ethan-only rules in guest mode; guest mode expiring; fallback between voices; stopping mid-sentence.
+- Cover: every row of the tables above; requests in the same breath as "hey Jarvis"; mixed voices; unconfirmed conversations; all three check answers for every rule; "yeah" and laughter; his own words; the turn limits; each fail-open case; the Ethan-only rules in guest mode; guest mode expiring; fallback between voices; stopping mid-sentence.
 - With the real models, before Ethan tries it: compare several different synthetic voices, and time each check. Target: under 0.3 s for the word check and under 0.1 s for the voice check.
 - With Ethan, on his headset: learn his voice; ten wakes in a row; interrupt with a sentence, "stop" and "hey Jarvis"; say "yeah" and laugh; play a video with people talking; guest mode on and off.
 
