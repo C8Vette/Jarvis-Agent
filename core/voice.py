@@ -7,20 +7,76 @@ import sys
 import time
 from collections import deque
 from dataclasses import dataclass
+from typing import Callable
 
 import numpy as np
 from rich.console import Console
 
+import core.local_speech as local_speech
 from core.assistant import AssistantSession
 from core.chat import IGNORE
 from core.confirm import use_spoken_confirmation
 from core.config import load_device_config
+from core.conversation import clear_pending
+from core.interrupt import Interruption, InterruptWatcher
+from core.mic import Microphone
 from core.persona import line
-from core.speech import SAMPLE_RATE, Speaker, transcribe_audio
+from core.speech import SAMPLE_RATE, Playback, Speaker, transcribe_audio
 from core.voice_studio import keep_voice_studio_ready
 from sentinel.link import send_voice_state
 
 console = Console()
+
+WAKE_FRAME = int(SAMPLE_RATE * 0.08)  # what the wake-word detector expects
+
+
+def interrupting_enabled() -> bool:
+    """Read each time he speaks, so the Control Center's switch works straight away."""
+    try:
+        return bool((load_device_config().get("interrupt") or {}).get("enabled", True))
+    except Exception:
+        return True
+
+
+def open_microphone(sd, blocksize: int) -> Microphone:
+    return Microphone(sd, blocksize)
+
+
+@dataclass
+class Ears:
+    """What the wake-word loop needs to keep listening while Jarvis speaks."""
+
+    stream: Microphone
+    settings: "VoiceSettings"
+    threshold: int
+    wake: Callable[[np.ndarray], bool]
+    reset_wake: Callable[[], None] = lambda: None
+    interruption: Interruption | None = None  # set when he was talked over; the conversation loop takes it
+
+    def take_interruption(self) -> Interruption | None:
+        taken, self.interruption = self.interruption, None
+        return taken
+
+    def listen_over(self, playback: Playback, reply: str) -> None:
+        """Listen until he finishes his reply or someone interrupts it."""
+        if not interrupting_enabled():
+            playback.wait()
+            self.stream.clear()
+            return
+        watcher = InterruptWatcher(reply, self.threshold, local_speech.hear, lambda audio: True, self.wake)
+        self.stream.clear()
+        while playback.playing:
+            frame, _ = self.stream.read(WAKE_FRAME)
+            self.interruption = watcher.feed(frame)
+            if self.interruption:
+                playback.stop()
+                console.print(f"[dim](Interrupted: {self.interruption.heard or 'hey Jarvis'})[/dim]")
+                return
+        # Whatever was in the queue is old, unless someone was mid-word as he finished.
+        started = watcher.unfinished()
+        self.stream.clear()
+        if len(started):
+            self.stream.push_back(started)
 
 
 @dataclass
@@ -152,8 +208,20 @@ def play_cue(frequency: int, duration_ms: int, enabled: bool = True) -> None:
 _TTS_WARNINGS_SHOWN: set[str] = set()
 
 
-def speak(speaker: Speaker, text: str) -> None:
-    if speaker.say(text):
+def speak(speaker: Speaker, text: str, ears: Ears | None = None) -> None:
+    audio = speaker.prepare(text)
+    if audio is not None:
+        if ears:
+            ears.reset_wake()  # so the "hey Jarvis" that started this can't interrupt him
+        playback = Playback(audio)
+        try:
+            playback.start()
+            if ears:
+                ears.listen_over(playback, text)
+            else:
+                playback.wait()
+        finally:
+            playback.stop()
         if speaker.last_error:
             warning = speaker.last_error[:180]
             if warning not in _TTS_WARNINGS_SHOWN:
@@ -271,7 +339,19 @@ class MicLevels:
         return min(threshold, int(reachable))
 
 
-def record_command(stream, settings: VoiceSettings, speech_threshold: int) -> np.ndarray:
+PAUSE_BEFORE_CUE = 0.6
+WAKE_WORD_TAIL_BLOCKS = 2  # a quarter second straight after "hey Jarvis" is the end of "Jarvis"
+
+
+def record_command(
+    stream,
+    settings: VoiceSettings,
+    speech_threshold: int,
+    opening: np.ndarray | None = None,
+    cue: str = "now",
+) -> np.ndarray:
+    """Record one request. `opening` is the start of it, if he's already talking. The listening
+    tone plays "now", "on_pause" (only if he stops to wait for it) or "never"."""
     max_record_frames = int(SAMPLE_RATE * settings.command_seconds)
     max_wait_frames = int(SAMPLE_RATE * settings.start_timeout_seconds)
     block_frames = int(SAMPLE_RATE * 0.12)
@@ -282,9 +362,15 @@ def record_command(stream, settings: VoiceSettings, speech_threshold: int) -> np
     silent_blocks = 0
     waited_frames = 0
     speech_frames = 0
+    loud_blocks = 0
+    if opening is not None and len(opening):
+        frames.append(opening)
+        speech_frames = len(opening)
+        heard_speech = True
 
     console.print("[dim]Listening for your command...[/dim]")
-    play_cue(settings.listen_cue_hz, settings.cue_ms, settings.audible_cues)
+    if cue == "now":
+        play_cue(settings.listen_cue_hz, settings.cue_ms, settings.audible_cues)
 
     while speech_frames < max_record_frames:
         frame, _ = stream.read(block_frames)
@@ -306,6 +392,17 @@ def record_command(stream, settings: VoiceSettings, speech_threshold: int) -> np
             silent_blocks += 1
         elif is_speech:
             silent_blocks = 0
+            loud_blocks += 1
+
+        if cue == "on_pause" and heard_speech and silent_blocks * 0.12 >= PAUSE_BEFORE_CUE:
+            if loud_blocks <= WAKE_WORD_TAIL_BLOCKS:
+                heard_speech, silent_blocks, waited_frames = False, 0, int(SAMPLE_RATE * PAUSE_BEFORE_CUE)
+                frames.clear()
+            else:
+                cue = "never"  # he carried straight on, and that was his request
+        if cue == "on_pause" and not heard_speech and waited_frames >= SAMPLE_RATE * PAUSE_BEFORE_CUE:
+            cue = "played"
+            play_cue(settings.listen_cue_hz, settings.cue_ms, settings.audible_cues)
 
         if not heard_speech and waited_frames >= max_wait_frames:
             return np.array([], dtype=np.int16)
@@ -321,8 +418,14 @@ def record_command(stream, settings: VoiceSettings, speech_threshold: int) -> np
     return _trim_silence(audio, speech_threshold, settings.pre_roll_seconds)
 
 
-def _listen_once(stream, settings: VoiceSettings, speech_threshold: int) -> str:
-    command_audio = record_command(stream, settings, speech_threshold)
+def _listen_once(
+    stream, settings: VoiceSettings, speech_threshold: int, interruption: Interruption | None = None
+) -> str:
+    opening, cue = None, "now"
+    if interruption:
+        opening = interruption.audio if interruption.kind == "speech" else None
+        cue = "on_pause" if interruption.kind == "wake" else "never"
+    command_audio = record_command(stream, settings, speech_threshold, opening, cue)
     if command_audio.size == 0:
         return ""
 
@@ -344,22 +447,36 @@ def _handle_command(session: AssistantSession, speaker: Speaker, command: str) -
             return speaker
 
     console.print(f"[bold blue]Jarvis:[/bold blue] {response}\n")
+    ears = getattr(session, "ears", None)
     if session.should_speak:
         send_voice_state("speaking", response)
         speaker = Speaker()
-        speak(speaker, response)
-        send_voice_state("idle")
+        if ears:
+            speak(speaker, response, ears)
+        else:
+            speak(speaker, response)
+        send_voice_state("listening" if ears and ears.interruption else "idle")
     else:
+        if ears:
+            ears.stream.clear()  # sound from while he was thinking
         send_voice_state("idle", response)
     return speaker
 
 
 def _run_conversation_session(
-    stream, settings: VoiceSettings, speech_threshold: int, speaker: Speaker, mode_name: str | None = None
+    stream,
+    settings: VoiceSettings,
+    speech_threshold: int,
+    speaker: Speaker,
+    mode_name: str | None = None,
+    ears: Ears | None = None,
 ) -> Speaker:
     """One wake: a fresh session that listens until it's done. In command mode that's one turn,
-    plus one more if his reply asked a question (an offer or a confirmation)."""
+    plus one more if his reply asked a question (an offer or a confirmation). Talking over him
+    always gets a turn."""
     session = AssistantSession(mode_name=mode_name, source="voice")
+    session.ears = ears
+    interruption = None
     if session.mode.continuous_session:
         console.print(
             f"[dim]{session.mode.label} session active. "
@@ -376,7 +493,7 @@ def _run_conversation_session(
             break
 
         send_voice_state("listening")
-        command = _listen_once(stream, settings, speech_threshold)
+        command = _listen_once(stream, settings, speech_threshold, interruption)
         if not command:
             console.print("[dim]No follow-up heard.[/dim]\n" if turns else "[dim]No command heard.[/dim]\n")
             break
@@ -384,9 +501,20 @@ def _run_conversation_session(
         last_heard = time.monotonic()
         turns += 1
         stop_after_response = session.is_stop_phrase(command)
+        if interruption and stop_after_response:
+            clear_pending()  # told to stop mid-sentence: just stop, with no goodbye
+            break
         speaker = _handle_command(session, speaker, command)
+        interruption = ears.take_interruption() if ears else None
+        if interruption and session.turns:
+            session.turns[-1].interrupted = True
         if stop_after_response or (session.turns and session.turns[-1].response == IGNORE):
             break
+        if interruption:
+            if interruption.kind == "quiet":
+                clear_pending()
+                break
+            turn_limit = max(turn_limit, turns + 1)
         asked = bool(session.turns) and session.turns[-1].response.rstrip().endswith("?")
         if asked and turns >= turn_limit and not extra_turn_given:
             turn_limit += 1  # listen for his answer to the question
@@ -404,6 +532,7 @@ def run_voice_loop(mode_name: str | None = None) -> None:
     use_spoken_confirmation()
     sd, Model, oww_utils = _require_audio_stack()
     keep_voice_studio_ready(say=console.print)
+    local_speech.start_loading(say=console.print)
     settings = VoiceSettings.from_config()
     speaker = Speaker()
     session = AssistantSession(mode_name=mode_name, source="voice")
@@ -427,11 +556,14 @@ def run_voice_loop(mode_name: str | None = None) -> None:
         vad_threshold=settings.vad_threshold,
         inference_framework=settings.wake_inference_framework,
     )
-    frame_size = int(SAMPLE_RATE * 0.08)
+    frame_size = WAKE_FRAME
     last_activation = 0.0
 
+    def is_wake_word(frame: np.ndarray) -> bool:
+        return _wake_score(model.predict(frame), settings.wake_word) >= settings.wake_threshold
+
     try:
-        with sd.InputStream(samplerate=SAMPLE_RATE, channels=1, dtype="int16", blocksize=frame_size) as stream:
+        with open_microphone(sd, frame_size) as stream:
             noise_floor = calibrate_noise_floor(stream)
             speech_threshold = effective_speech_threshold(settings, noise_floor)
             console.print(
@@ -469,8 +601,17 @@ def run_voice_loop(mode_name: str | None = None) -> None:
                         time.sleep(settings.listen_delay_seconds)
 
                 speaker = _run_conversation_session(
-                    stream, settings, speech_threshold, speaker, mode_name=session.mode.name
+                    stream,
+                    settings,
+                    speech_threshold,
+                    speaker,
+                    mode_name=session.mode.name,
+                    ears=Ears(stream, settings, speech_threshold, is_wake_word, model.reset),
                 )
+                # Start afresh, so a "hey Jarvis" from this conversation can't wake him again.
+                model.reset()
+                stream.clear()
+                last_activation = time.monotonic()
     except KeyboardInterrupt:
         console.print("\n[bold cyan]Jarvis voice mode stopped.[/bold cyan]")
 

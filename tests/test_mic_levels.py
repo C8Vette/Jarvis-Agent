@@ -74,17 +74,21 @@ def test_wake_loop_listens_with_an_up_to_date_threshold(monkeypatch):
         def __init__(self, **kwargs):
             self.loud = 0
 
+        def reset(self):
+            pass
+
         def predict(self, audio):
             self.loud += current["level"] == 2000
             return {"hey jarvis": 0.95 if self.loud == 12 else 0.0}
 
     heard = []
 
-    def session(stream, settings, speech_threshold, speaker, mode_name=None):
+    def session(stream, settings, speech_threshold, speaker, **kwargs):
         heard.append(speech_threshold)
         raise KeyboardInterrupt  # ends the loop
 
-    sd = SimpleNamespace(InputStream=lambda **kwargs: contextlib.nullcontext(Stream()))
+    sd = SimpleNamespace()
+    monkeypatch.setattr(voice, "open_microphone", lambda sd, blocksize: contextlib.nullcontext(Stream()))
     monkeypatch.setattr(voice, "_require_audio_stack", lambda: (sd, Model, SimpleNamespace(download_models=lambda: None)))
     monkeypatch.setattr(voice, "use_spoken_confirmation", lambda: None)
     monkeypatch.setattr(voice, "make_console_safe", lambda: None)

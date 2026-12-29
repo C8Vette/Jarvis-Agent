@@ -31,6 +31,7 @@ class AssistantTurn:
     intent: str = "command"
     timestamp: str = field(default_factory=lambda: datetime.now().isoformat(timespec="seconds"))
     at: float = field(default_factory=lambda: _now())
+    interrupted: bool = False  # he was talked over before he finished saying the response
 
 
 def recent_turns(now: float | None = None) -> list[AssistantTurn]:

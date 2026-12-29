@@ -43,6 +43,8 @@ voice:
   done_cue_hz: 660
   cue_ms: 110
   cooldown_seconds: 1.0
+interrupt:
+  enabled: true
 tts:
   enabled: true
   provider: elevenlabs

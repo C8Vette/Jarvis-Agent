@@ -146,3 +146,8 @@ def test_words_in_progress_when_he_finishes_are_handed_over():
     watcher = Ears("yeah").watcher()
     feed(watcher, (1000, 0.4), (10, 1.0))
     assert len(watcher.unfinished()) == 0
+
+
+def test_a_short_sentence_counts_once_he_pauses():
+    hit, _ = feed(Ears().watcher(), (1000, 0.88), (10, 1.0))
+    assert hit.kind == "speech"

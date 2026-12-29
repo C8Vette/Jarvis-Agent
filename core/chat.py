@@ -64,6 +64,9 @@ def _local_chat_response(prompt: str) -> str:
     return ""
 
 
+INTERRUPTED_NOTE = "He interrupted you before you finished saying that."
+
+
 def history_messages(history: Iterable[object], limit: int = 6) -> list[dict]:
     """The last few exchanges as chat messages, leaving out speech that wasn't meant for Jarvis."""
     turns = [turn for turn in history if getattr(turn, "response", "") != IGNORE]
@@ -75,6 +78,8 @@ def history_messages(history: Iterable[object], limit: int = 6) -> list[dict]:
             messages.append({"role": "user", "content": user_text})
         if response:
             messages.append({"role": "assistant", "content": response})
+        if getattr(turn, "interrupted", False):
+            messages.append({"role": "system", "content": INTERRUPTED_NOTE})
     return messages
 
 

@@ -81,6 +81,7 @@ class InterruptWatcher:
 
     PRE_ROLL = 0.5  # kept from before the first loud moment, for a soft first syllable
     LONG = 1.0
+    FINISHED = 0.8  # once they pause, this much is enough: voice ID can judge it, and short sentences fit
     AGAIN = 0.4
     PAUSE = 0.4  # quiet this long ends a burst
     LOUD_SHARE = 0.6
@@ -166,7 +167,7 @@ class InterruptWatcher:
         return self._judge(long=True)
 
     def _judge_finished(self) -> Interruption | None:
-        long = sum(seconds for seconds, loud in self._loud if loud) >= self.LONG - 1e-6
+        long = sum(seconds for seconds, loud in self._loud if loud) >= self.FINISHED - 1e-6
         if not long:
             return self._judge(long=False)
         if self._allowed(np.concatenate(_last(self._burst, self.VOICE_WINDOW + self.PAUSE))):

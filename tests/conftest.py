@@ -43,6 +43,7 @@ def _voice_studio_stays_closed(monkeypatch):
     import core.voice
 
     monkeypatch.setattr(core.voice, "keep_voice_studio_ready", lambda **kwargs: None)
+    monkeypatch.setattr(core.voice.local_speech, "start_loading", lambda **kwargs: None)  # nor loads a model
 
 
 @pytest.fixture(autouse=True)
