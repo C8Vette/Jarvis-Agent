@@ -6,7 +6,12 @@ Jarvis includes code and models made by other people.
 
 `core/voice_id.py` and `core/interrupt.py` contain code or ideas adapted from OpenUltron
 (https://github.com/codeWithNitish01/OpenUltron), used under the Apache License 2.0. A copy of the
-licence is in `licenses/OpenUltron-LICENSE.txt`. Each file says what was changed. OpenUltron's own
+licence is in `licenses/OpenUltron-LICENSE.txt`. Each file says what was changed.
+
+The Sentinel's "Red orb" and "Red cloud" looks use OpenUltron's orb animations. The four files in
+`sentinel/loops/` are unedited copies of `src/ultron/widget_orb/{idle,hearing,thinking,speaking}.webp`.
+`sentinel/looks.py` tints them and removes the haze around them when they load, and the previews in
+`ui/control_center/looks/` are pictures of the result. OpenUltron's own
 notice follows; the parts about its humanoid look don't apply here, because Jarvis doesn't use it.
 
 ```

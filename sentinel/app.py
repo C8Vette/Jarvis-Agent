@@ -15,6 +15,7 @@ from core.config import ROOT, load_device_config, save_device_config
 from sentinel.behavior import Frame, SentinelBehavior
 from sentinel.geometry import Point, nearest_monitor, place_bubble_x
 from sentinel.link import LinkServer, SentinelAlreadyRunning
+from sentinel.looks import make_painter
 from sentinel.render import LOOKS, SentinelPainter, blend, canvas_side, fake_voice_level, render_to_image
 from sentinel.screen import (
     cursor_pos,
@@ -41,7 +42,7 @@ class SentinelWindow(QWidget):
         super().__init__(None)
         self._on_quit = on_quit
         self.behavior = SentinelBehavior(settings, list_monitors())
-        self.painter = SentinelPainter()
+        self.painter = make_painter(settings.look)
         self._look = replace(LOOKS["idle"])
         self._frame: Frame | None = None
         self._last_tick = time.monotonic()
@@ -171,11 +172,18 @@ class SentinelWindow(QWidget):
         if not settings.enabled:
             self._on_quit()
             return
-        old_size = self.size_px
+        old_size, old_look = self.size_px, self.behavior.settings.look
         self.behavior.update_settings(settings)
+        if settings.look != old_look:
+            self.wear(settings.look)
         if settings.size != old_size:
             self._apply_size()
         self._click_through = None
+
+    def wear(self, look: str) -> None:
+        self.painter = make_painter(look)
+        if self.tray is not None:
+            self.tray.wear(self.painter)
 
     def _screens_changed(self, *_args) -> None:
         for screen in QGuiApplication.instance().screens():
@@ -208,7 +216,8 @@ class SentinelWindow(QWidget):
             voice = fake_voice_level(t) if frame.look == "speaking" else 0.0
             qp.save()
             qp.translate((self._win_w - self._side) / 2, 0)
-            self.painter.paint(qp, self.size_px, self._look, (gx, gy), t, self._dt, voice, frame.warp)
+            self.painter.paint(qp, self.size_px, self._look, (gx, gy), t, self._dt, voice, frame.warp,
+                               mood=frame.look)
             qp.restore()
             if frame.bubble is not None and frame.warp is None:
                 self._paint_bubble(qp, frame)
@@ -314,8 +323,6 @@ class SentinelTray(QSystemTrayIcon):
         super().__init__()
         self.window = window
         self._badge = -1
-        self._base = QPixmap.fromImage(render_to_image(SentinelPainter(), 26, LOOKS["idle"])).scaled(
-            32, 32, Qt.KeepAspectRatio, Qt.SmoothTransformation)
         self.setToolTip("Jarvis Sentinel")
         menu = QMenu()
         self._toggle = menu.addAction("Hide")
@@ -329,7 +336,13 @@ class SentinelTray(QSystemTrayIcon):
         menu.aboutToShow.connect(self._rebuild)
         self._menu = menu
         self.setContextMenu(menu)
-        self.refresh(0)
+        self.wear(window.painter)
+
+    def wear(self, painter: SentinelPainter) -> None:
+        self._base = QPixmap.fromImage(render_to_image(painter, 26, LOOKS["idle"])).scaled(
+            32, 32, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        badge, self._badge = max(self._badge, 0), -1
+        self.refresh(badge)
 
     def _toggle_visible(self) -> None:
         b = self.window.behavior
