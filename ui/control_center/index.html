@@ -384,6 +384,33 @@
           <span id="sentinelRunning" class="sentinel-running">Checking...</span>
           <button id="saveSentinel" type="button">Save Sentinel</button>
         </div>
+        <p class="sentinel-hint">Pick a look. He changes in a few seconds, with no need to save.</p>
+        <div class="look-cards" role="radiogroup" aria-label="Look">
+          <label class="look-card">
+            <input type="radio" name="sentinelLook" value="classic">
+            <span class="look-preview" style="background-image: url('looks/classic.webp')"></span>
+            <strong>Classic</strong>
+            <span>The original blue Jarvis.</span>
+          </label>
+          <label class="look-card">
+            <input type="radio" name="sentinelLook" value="red">
+            <span class="look-preview" style="background-image: url('looks/red.webp')"></span>
+            <strong>Red Sentinel</strong>
+            <span>The same body in red.</span>
+          </label>
+          <label class="look-card">
+            <input type="radio" name="sentinelLook" value="orb">
+            <span class="look-preview" style="background-image: url('looks/orb.webp')"></span>
+            <strong>Red orb</strong>
+            <span>OpenUltron's living orb. It has no eye, so it can't follow your cursor.</span>
+          </label>
+          <label class="look-card">
+            <input type="radio" name="sentinelLook" value="cloud">
+            <span class="look-preview" style="background-image: url('looks/cloud.webp')"></span>
+            <strong>Red cloud</strong>
+            <span>That orb with Jarvis's eye looking out.</span>
+          </label>
+        </div>
         <div class="settings-grid">
           <label class="check-row">
             <input id="sentinelEnabled" type="checkbox">

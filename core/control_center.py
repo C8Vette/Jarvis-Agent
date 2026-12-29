@@ -35,6 +35,7 @@ from skills.dashboard import dashboard_state
 console = Console()
 
 UI_ROOT = ROOT / "ui" / "control_center"
+STATIC_TYPES = {".webp": "image/webp"}  # not every Windows setup knows this one
 HOST = "127.0.0.1"
 CONTROL_LOG = ROOT / "data" / "logs" / "control-center.log"
 TEST_SIGNAL_MESSAGE = "Test signal, sir. This is how I'll get your attention."
@@ -174,7 +175,7 @@ def _handler(token: str):
                 return
 
             content = path.read_bytes()
-            content_type = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+            content_type = STATIC_TYPES.get(path.suffix) or mimetypes.guess_type(str(path))[0] or "application/octet-stream"
             if path.name == "index.html":
                 content = content.replace(b"__JARVIS_CONTROL_TOKEN__", token.encode("utf-8"))
 

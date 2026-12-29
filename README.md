@@ -245,6 +245,15 @@ Voice or typed commands:
 
 Right-click him for Wander, Stay here, Go to, Save this spot, Dismiss, Hide, Settings and Quit. His tray icon (bottom-right of the taskbar) has the same quick controls and shows a badge when messages are waiting.
 
+He has four looks, picked with one click at the top of the Control Center's **Sentinel** tab:
+
+- **Classic:** the original blue wireframe.
+- **Red Sentinel:** the same body in red.
+- **Red orb:** OpenUltron's living orb, with no eye.
+- **Red cloud:** that orb with Jarvis's eye looking out of it.
+
+Amber means "needs you" in all of them (the Red orb also thinks in gold). If a look's animations can't be loaded, he wears Red Sentinel instead. After changing how a look is drawn, run `python scripts/make_look_previews.py` to redraw the pictures in the picker.
+
 Every behaviour is adjustable in the Control Center's **Sentinel** tab, which saves to the `sentinel:` section of `config/device.yaml`. He picks up changes within a couple of seconds. **Send Test Signal** shows what a "needs you" message looks like.
 
 ## Tests

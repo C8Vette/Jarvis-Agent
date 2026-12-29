@@ -698,7 +698,24 @@ const sentinelAreaRow = (area = ["", "", "", ""]) => row([
   { value: area[3], placeholder: "height", ariaLabel: "Area height" },
 ]);
 
+const renderSentinelLook = (look) => {
+  document.querySelectorAll('input[name="sentinelLook"]').forEach((input) => {
+    input.checked = input.value === (look || "classic");
+  });
+};
+
+// Saves the look without redrawing the page, so unsaved edits elsewhere survive.
+const saveSentinelLook = async (look) => {
+  setStatus("Saving");
+  const { device } = await api("/api/device", { method: "POST", body: JSON.stringify({ sentinel: { look } }) });
+  state.device = device;
+  state.sentinel = device.sentinel;
+  renderSentinelLook(device.sentinel.look);
+  setStatus(state.sentinel_running ? "Saved" : "Saved. You'll see it when the Sentinel is running.");
+};
+
 const renderSentinel = (sentinel, running) => {
+  renderSentinelLook(sentinel.look);
   const status = $("sentinelRunning");
   status.textContent = running ? "Running" : "Not running";
   status.classList.toggle("on", running);
@@ -959,6 +976,14 @@ document.addEventListener("DOMContentLoaded", () => {
     { value: "", placeholder: "Folder path" },
   ])));
   $("addVoiceProfile").addEventListener("click", () => $("voiceProfilesList").append(voiceProfileRow()));
+  document.querySelectorAll('input[name="sentinelLook"]').forEach((input) => {
+    input.addEventListener("change", () => {
+      saveSentinelLook(input.value).catch((error) => {
+        renderSentinelLook(state.sentinel?.look);
+        setStatus(error.message, true);
+      });
+    });
+  });
   $("saveSentinel").addEventListener("click", () => {
     saveDevice({ sentinel: readSentinel() }).catch((error) => setStatus(error.message, true));
   });

@@ -677,6 +677,78 @@ button.remove:hover {
   font-size: 13px;
 }
 
+.look-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.look-card {
+  position: relative;
+  justify-items: center;
+  align-content: start;
+  gap: 4px;
+  padding: 0 0 12px;
+  overflow: hidden;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  background: linear-gradient(var(--console) 180px, var(--surface) 180px);
+  text-align: center;
+  cursor: pointer;
+}
+
+.look-card input {
+  position: absolute;
+  opacity: 0;
+}
+
+.look-card strong {
+  color: var(--text);
+  font-size: 15px;
+}
+
+.look-card span:last-child {
+  padding: 0 12px;
+  font-weight: 400;
+}
+
+.look-card:has(input:checked) {
+  border-color: var(--accent);
+}
+
+.look-card:has(input:checked) strong::after {
+  content: " (on)";
+  color: var(--accent);
+}
+
+.look-card:has(input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* One wide picture of 48 frames, 180px each, played by sliding it (scripts/make_look_previews.py). */
+.look-preview {
+  width: 180px;
+  height: 180px;
+  margin-bottom: 6px;
+  background-size: 8640px 180px;
+  mask-image: radial-gradient(closest-side, #000 70%, transparent);
+  animation: look-preview 6.7s steps(47) infinite alternate;
+}
+
+@keyframes look-preview {
+  to {
+    background-position-x: -8460px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .look-preview {
+    animation: none;
+  }
+}
+
 .sentinel-running {
   margin-left: auto;
   margin-right: 12px;
