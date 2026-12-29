@@ -37,7 +37,16 @@ def main():
     parser.add_argument("--port", type=int, default=8765, help="Control Center port")
     parser.add_argument("--gmail-connect", action="store_true", help="Authorize Gmail read-only access")
     parser.add_argument("--sentinel", action="store_true", help="Start the Sentinel desktop body")
+    parser.add_argument(
+        "--get-voice-models",
+        action="store_true",
+        help="Download the two small models for voice ID and interrupting (about 100 MB)",
+    )
     args = parser.parse_args()
+
+    if args.get_voice_models:
+        get_voice_models()
+        return
 
     if args.sentinel:
         from sentinel.app import run_sentinel
@@ -83,6 +92,24 @@ def main():
         return
 
     run_text_loop(mode_name=args.mode)
+
+
+
+def get_voice_models() -> None:
+    import core.local_speech as local_speech
+    import core.voice_id as voice_id
+
+    for name, present, download in (
+        ("Voice ID", voice_id.model_present(), voice_id.download),
+        ("Speech", (local_speech.MODEL_DIR / "model.bin").exists(), local_speech.download),
+    ):
+        if present:
+            console.print(f"{name} model: already here.")
+            continue
+        console.print(f"{name} model: downloading...")
+        download()
+        console.print(f"[green]{name} model: ready.[/green]")
+
 
 if __name__ == "__main__":
     main()

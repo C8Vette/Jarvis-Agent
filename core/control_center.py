@@ -18,6 +18,7 @@ from dotenv import dotenv_values
 
 from rich.console import Console
 
+import core.voice_id as voice_id
 from core.actions import ACTION_REGISTRY
 from core.config import (
     ROOT,
@@ -107,6 +108,9 @@ def _handler(token: str):
                 if parsed.path == "/api/permissions":
                     self._save_permissions(payload)
                     return
+                if parsed.path == "/api/voice-id":
+                    self._change_voice_id(payload)
+                    return
                 if parsed.path == "/api/sentinel/test-signal":
                     sent = send_attention(TEST_SIGNAL_MESSAGE, important=bool(payload.get("important", True)))
                     self._send_json({"ok": bool(sent)})
@@ -138,6 +142,18 @@ def _handler(token: str):
             updated = _merge_device_config(current, payload)
             save_device_config(updated)
             self._send_json({"ok": True, "device": updated})
+
+        def _change_voice_id(self, payload: dict) -> None:
+            changes = {
+                "guest_on": voice_id.start_guest_mode,
+                "guest_off": voice_id.end_guest_mode,
+                "forget": voice_id.forget,
+            }
+            change = changes.get(str(payload.get("action")))
+            if change is None:
+                raise ValueError("Unknown voice ID action.")
+            change()
+            self._send_json({"ok": True, "voice_id": voice_id.status()})
 
         def _save_permissions(self, payload: dict) -> None:
             updated = _sanitize_permissions(payload)
@@ -195,6 +211,7 @@ def _state() -> dict:
         "mode_options": mode_options(),
         "sentinel": settings_to_dict(load_sentinel_settings()),
         "sentinel_running": is_running(0.2),
+        "voice_id": voice_id.status(),
     }
 
 def _system_status() -> dict:
@@ -403,6 +420,15 @@ def _merge_device_config(current: dict, payload: dict) -> dict:
     if "voice" in payload:
         updated["voice"] = _merge_section(updated.get("voice", {}), payload["voice"], _VOICE_SCHEMA)
 
+    if "interrupt" in payload:
+        updated["interrupt"] = _merge_section(updated.get("interrupt", {}), payload["interrupt"], {"enabled": bool})
+
+    if "voice_id" in payload:
+        updated["voice_id"] = _merge_section(updated.get("voice_id", {}), payload["voice_id"], _VOICE_ID_SCHEMA)
+        for name in ("threshold", "wake_cutoff"):
+            if name in updated["voice_id"] and not 0 <= updated["voice_id"][name] <= 1:
+                raise ValueError(f"The voice ID {name} must be between 0 and 1.")
+
     if "sentinel" in payload:
         updated["sentinel"] = merge_sentinel_config(updated.get("sentinel", {}), payload["sentinel"])
 
@@ -450,6 +476,8 @@ def _merge_section(current: dict, incoming: object, schema: dict[str, type]) -> 
         elif expected_type is int:
             updated[key] = int(value)
         elif expected_type is float:
+            if value is None:
+                raise ValueError(f"{key} must be a number.")
             updated[key] = float(value)
         else:
             updated[key] = str(value).strip()
@@ -543,6 +571,12 @@ _VOICE_SCHEMA = {
     "done_cue_hz": int,
     "cue_ms": int,
     "cooldown_seconds": float,
+}
+
+_VOICE_ID_SCHEMA = {
+    "enabled": bool,
+    "threshold": float,
+    "wake_cutoff": float,
 }
 
 _TTS_SCHEMA = {

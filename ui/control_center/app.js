@@ -53,6 +53,45 @@ const loadState = async () => {
   setStatus("Ready");
 };
 
+const whenText = (value) => (value ? new Date(value).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "");
+
+const renderVoiceId = (device, voiceId) => {
+  $("interruptEnabled").checked = Boolean(device.interrupt?.enabled ?? true);
+  $("voiceIdEnabled").checked = Boolean(device.voice_id?.enabled ?? true);
+  $("guestMode").checked = Boolean(voiceId.guest_mode);
+  $("forgetVoice").disabled = !voiceId.learned;
+
+  const ignored = voiceId.last_ignored;
+  const score = typeof ignored?.score === "number" ? `, score ${ignored.score.toFixed(2)} (yours needs ${voiceId.threshold.toFixed(2)})` : "";
+  const rows = [
+    statusRow("Your voice", voiceId.learned ? `learned ${whenText(voiceId.learned_at)}` : "not learned yet, so he answers everyone", true, voiceId.learned ? "ok" : "warn"),
+    statusRow("Last voice he ignored", ignored ? `${whenText(ignored.at)}${score}` : "none", true),
+  ];
+  if (voiceId.guest_mode) {
+    rows.push(statusRow("Guest mode", `on until ${whenText(voiceId.guest_until)}`, true, "warn"));
+  }
+  if (!voiceId.model_present) {
+    rows.push(statusRow("Voice model", "missing: run python main.py --get-voice-models", false));
+  }
+  renderStatusRows("voiceIdStatus", rows);
+};
+
+// Saves one switch without redrawing the page, so unsaved edits elsewhere survive.
+const saveVoiceSwitch = async (payload) => {
+  setStatus("Saving");
+  state.device = (await api("/api/device", { method: "POST", body: JSON.stringify(payload) })).device;
+  renderVoiceId(state.device, state.voice_id || {});
+  setStatus("Saved");
+};
+
+const changeVoiceId = async (action) => {
+  setStatus("Saving");
+  const result = await api("/api/voice-id", { method: "POST", body: JSON.stringify({ action }) });
+  state.voice_id = result.voice_id;
+  renderVoiceId(state.device || {}, state.voice_id);
+  setStatus("Saved");
+};
+
 const render = () => {
   const device = state.device || {};
   const voice = device.voice || {};
@@ -69,6 +108,8 @@ const render = () => {
   $("preRoll").value = voice.pre_roll_seconds ?? 0.7;
   $("minSpeechRms").value = voice.min_speech_rms_threshold ?? 120;
   $("audibleCues").checked = Boolean(voice.audible_cues ?? true);
+
+  renderVoiceId(device, state.voice_id || {});
 
   $("ttsEnabled").checked = Boolean(tts.enabled ?? true);
   $("ttsProvider").value = tts.provider || "windows";
@@ -834,6 +875,26 @@ document.addEventListener("DOMContentLoaded", () => {
         audible_cues: boolValue("audibleCues"),
       },
     }).catch((error) => setStatus(error.message, true));
+  });
+
+  // These switches work at once, with no Save button. A failed one goes back to how it was.
+  const switchFailed = (error) => {
+    renderVoiceId(state.device || {}, state.voice_id || {});
+    setStatus(error.message, true);
+  };
+  $("interruptEnabled").addEventListener("change", () => {
+    saveVoiceSwitch({ interrupt: { enabled: boolValue("interruptEnabled") } }).catch(switchFailed);
+  });
+  $("voiceIdEnabled").addEventListener("change", () => {
+    saveVoiceSwitch({ voice_id: { enabled: boolValue("voiceIdEnabled") } }).catch(switchFailed);
+  });
+  $("guestMode").addEventListener("change", () => {
+    changeVoiceId(boolValue("guestMode") ? "guest_on" : "guest_off").catch(switchFailed);
+  });
+  $("forgetVoice").addEventListener("click", () => {
+    if (window.confirm("Forget your voice? Jarvis will answer anyone until you teach him again.")) {
+      changeVoiceId("forget").catch(switchFailed);
+    }
   });
 
   $("saveTts").addEventListener("click", () => {

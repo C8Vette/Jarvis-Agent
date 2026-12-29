@@ -295,6 +295,27 @@
         </div>
 
         <div class="section-head inner">
+          <h2>Knowing Your Voice</h2>
+          <button id="forgetVoice" class="secondary" type="button">Forget My Voice</button>
+        </div>
+        <p class="sentinel-hint">To teach him your voice, say "Hey Jarvis, learn my voice". The voiceprint stays on this PC.</p>
+        <div class="settings-grid">
+          <label class="check-row">
+            <input id="interruptEnabled" type="checkbox">
+            Let me talk over him
+          </label>
+          <label class="check-row">
+            <input id="voiceIdEnabled" type="checkbox">
+            Answer only me (voice ID)
+          </label>
+          <label class="check-row">
+            <input id="guestMode" type="checkbox">
+            Guest mode (answer everyone for 4 hours)
+          </label>
+        </div>
+        <div id="voiceIdStatus" class="status-list"></div>
+
+        <div class="section-head inner">
           <h2>TTS</h2>
           <button id="saveTts" type="button">Save TTS</button>
         </div>

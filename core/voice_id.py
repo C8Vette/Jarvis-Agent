@@ -82,9 +82,10 @@ def _now() -> datetime:
 
 def _setting(name: str, default: float) -> float:
     try:
-        return float((load_device_config().get("voice_id") or {}).get(name, default))
+        value = float((load_device_config().get("voice_id") or {}).get(name, default))
     except Exception:
         return default
+    return value if 0 <= value <= 1 else default  # also catches "not a number"
 
 
 def enabled() -> bool:

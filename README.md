@@ -288,6 +288,26 @@ The Control Center Dashboard shows open task counts, due dates, active projects,
 
 Jarvis also keeps one short pending conversation turn in memory. If he asks for a task description, your next response is treated as that description instead of a fresh command. Say `cancel` or `never mind` to clear the pending request.
 
+## Talking over him, and knowing your voice
+
+**Talk over him.** While Jarvis speaks, about a second of your voice stops him, and what you said becomes your next request. "Stop" silences him and ends the conversation, "wait" or "hey Jarvis" makes him listen, and "yeah" or a laugh doesn't stop him. It works best with a headset; on speakers he may hear himself. Switch it off with `interrupt.enabled: false`.
+
+**Voice ID.** Say "Hey Jarvis, learn my voice" and repeat three sentences. From then on he answers only you, and other people's speech isn't sent to OpenAI. The voiceprint (256 numbers, no recordings) stays in `data/voice_id/`, which git ignores. It isn't a security lock: a recording of you, or a similar voice, could get through. With no voiceprint, or if the check breaks, he answers everyone.
+
+- `learn my voice`, `forget my voice`
+- `I have guests` / `my guests have left`: answers everyone, for at most 4 hours or until he restarts
+- `turn voice ID on` / `turn voice ID off`
+
+Once he knows your voice, only you can ask him to relearn or forget it, switch voice ID off or start guest mode. The Control Center's Voice tab can do all of that too, except teach him, which helps if a cold changes your voice.
+
+Both features need two small models (about 100 MB), downloaded once:
+
+```powershell
+python main.py --get-voice-models
+```
+
+Every check's score is in `data/logs/voice-stdout.log`. If he misses you, lower `voice_id.threshold` in `config/device.yaml` a little; if he answers other people, raise it. Credits for the borrowed code and models are in `THIRD_PARTY_NOTICES.md`.
+
 ## Voice Provider Commands
 
 These commands update `config/device.yaml` so they are available to the current voice session and future runs:
