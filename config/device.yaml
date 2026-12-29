@@ -45,6 +45,10 @@ voice:
   cooldown_seconds: 1.0
 interrupt:
   enabled: true
+voice_id:
+  enabled: true
+  threshold: 0.3
+  wake_cutoff: 0.15
 tts:
   enabled: true
   provider: elevenlabs

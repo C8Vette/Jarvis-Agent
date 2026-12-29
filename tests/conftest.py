@@ -53,3 +53,15 @@ def _fresh_history():
     core.assistant._RECENT_TURNS.clear()
     yield
     core.assistant._RECENT_TURNS.clear()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_voiceprint(monkeypatch, tmp_path):
+    """No test reads or changes the real voiceprint, guest mode or voice model."""
+    import core.voice_id
+
+    monkeypatch.setattr(core.voice_id, "DIR", tmp_path / "voice_id")
+    monkeypatch.setattr(core.voice_id, "MODEL", tmp_path / "models" / "voice.onnx")
+    core.voice_id.set_current_clip(None)
+    yield
+    core.voice_id.set_current_clip(None)
