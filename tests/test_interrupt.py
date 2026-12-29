@@ -151,3 +151,15 @@ def test_words_in_progress_when_he_finishes_are_handed_over():
 def test_a_short_sentence_counts_once_he_pauses():
     hit, _ = feed(Ears().watcher(), (1000, 0.64), (10, 1.0))
     assert hit.kind == "speech"
+
+
+@pytest.mark.parametrize("words", ["Okay, I have to go now, bye, see you tomorrow", "stop", "wait"])
+def test_a_long_sentence_from_someone_else_never_stops_him(words):
+    hit, _ = feed(Ears(words, allowed=False).watcher(), (1000, 3.7), (10, 1.0))
+    assert hit is None
+
+
+@pytest.mark.parametrize("words, kind", [("hold on", "listen"), ("stop", "quiet")])
+def test_a_short_cut_off_word_works_from_anyone(words, kind):
+    hit, _ = feed(Ears(words, allowed=False).watcher(), (1000, 0.72), (10, 1.0))
+    assert hit.kind == kind

@@ -299,3 +299,16 @@ def test_starting_the_loop_ends_guest_mode(room, monkeypatch):
     voice_id.start_guest_mode()
     wake_loop(room, monkeypatch, (QUIET, 3))
     assert not voice_id.guest_mode()
+
+
+# ---- words too short to judge
+
+def test_ethan_can_answer_after_a_friend_has_been_talking(room):
+    room.gate.wake_allowed(sound(ETHAN, 0.6))
+    assert room.listen((VIDEO, 2.0), *[(QUIET, 2.0), (ETHAN, 0.36)] * 3, (QUIET, 5)) == "open Moodle"
+
+
+def test_a_friends_short_sounds_do_not_hold_it_open(room):
+    mic = Mic((ETHAN, 2.0), *[(QUIET, 2.0), (VIDEO, 0.36)] * 20)
+    assert voice._listen_once(mic, voice.VoiceSettings(), 100, None, room.gate) == "open Moodle"
+    assert len(room.uploads[0]) / 16000 <= 7

@@ -216,6 +216,8 @@ class Playback:
 
         try:
             winsound.PlaySound(None, 0)
+        except RuntimeError:
+            pass  # no sound output any more, so nothing is playing
         finally:
             self._finish()
 
@@ -540,5 +542,9 @@ class Speaker:
         audio = self.prepare(text)
         if audio is None:
             return False
-        play_audio(audio)
+        try:
+            play_audio(audio)
+        except Exception as exc:
+            self.last_error = f"Couldn't play the sound: {exc}"
+            return False
         return True

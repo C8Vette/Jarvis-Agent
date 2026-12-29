@@ -112,3 +112,29 @@ def test_mp3_still_opens_the_default_player(sound, monkeypatch):
     spoken = elevenlabs(monkeypatch, b"ID3", elevenlabs_output_format="mp3_44100").prepare("hello")
     assert len(spoken.samples) == 0 and len(opened) == 1
     Path(opened[0]).unlink()
+
+
+def broken_player(monkeypatch, sound):
+    def fail(path, flags):
+        raise RuntimeError("Failed to play sound")
+
+    monkeypatch.setattr(sys.modules["winsound"], "PlaySound", fail)
+
+
+def test_no_sound_output_does_not_end_voice_mode(monkeypatch, sound):
+    import core.voice as voice
+
+    broken_player(monkeypatch, sound)
+    warnings = []
+    monkeypatch.setattr(voice.console, "print", lambda *args: warnings.append(str(args)))
+    monkeypatch.setattr(voice, "_TTS_WARNINGS_SHOWN", set())
+    voice.speak(SimpleNamespace(prepare=lambda text: audio(), last_error=""), "Hello, sir.")
+    assert "Failed to play sound" in warnings[0]
+
+
+def test_say_reports_that_nothing_could_be_played(monkeypatch, sound):
+    broken_player(monkeypatch, sound)
+    speaker = Speaker(TTSSettings(provider="none"))
+    monkeypatch.setattr(speaker, "prepare", lambda text: audio())
+    assert speaker.say("Hello, sir.") is False
+    assert "Failed to play sound" in speaker.last_error

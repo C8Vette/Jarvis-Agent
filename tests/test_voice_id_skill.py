@@ -236,3 +236,55 @@ def test_yes_still_works_without_a_voiceprint():
     ask()
     by(ETHAN, 0.3)
     assert answer("yes") == ("Done.", [True])
+
+
+# ---- changing his mind about the lesson
+
+def session_after_learning(monkeypatch, interruption, then=""):
+    lessons, spoken, heard = [], [], iter(["learn my voice", then])
+
+    def listen(*args):
+        by(ETHAN)
+        return next(heard, "")
+
+    def speak(speaker, text, ears=None):
+        spoken.append(text)
+        ears.interruption = interruption if len(spoken) == 1 else None
+
+    monkeypatch.setattr(voice, "_listen_once", listen)
+    monkeypatch.setattr(voice, "learn_voice", lambda ears, speaker: lessons.append(1))
+    monkeypatch.setattr(voice, "speak", speak)
+    monkeypatch.setattr(voice, "Speaker", lambda: None)
+    monkeypatch.setattr(voice, "send_voice_state", lambda *args: None)
+    settings = voice.VoiceSettings()
+    ears = voice.Ears(Mic((QUIET, 60)), settings, 100, lambda frame: False, gate=voice_id.VoiceGate())
+    voice._run_conversation_session(ears.stream, settings, 100, None, mode_name="conversation", ears=ears)
+    return lessons, spoken
+
+
+def test_stop_before_the_lesson_cancels_it(monkeypatch):
+    lessons, spoken = session_after_learning(monkeypatch, voice.Interruption("quiet", sound(ETHAN, 0.4), "stop"))
+    assert lessons == [] and len(spoken) == 1
+    assert not voice_id.take_learning_request()
+
+
+def test_another_request_replaces_the_lesson(monkeypatch):
+    interruption = voice.Interruption("speech", sound(ETHAN, 2), "turn voice id on")
+    lessons, spoken = session_after_learning(monkeypatch, interruption, then="turn voice ID on")
+    assert lessons == [] and len(spoken) == 2
+
+
+@pytest.mark.parametrize("words", ["Stop.", "Never mind, forget it."])
+@pytest.mark.parametrize("seconds", [0.5, 2.0])
+def test_stop_during_the_lesson_ends_it(known, lesson, monkeypatch, words, seconds):
+    before = voice_id.PRINT().read_bytes()
+    monkeypatch.setattr(voice.local_speech, "hear", lambda audio: words)
+    learned, spoken = lesson((QUIET, 0.5), (ETHAN, seconds), (QUIET, 1.8), *SAID * 3)
+    assert not learned and len(spoken) == 2
+    assert voice_id.PRINT().read_bytes() == before
+
+
+def test_the_lesson_sentences_are_not_taken_as_stop(lesson, monkeypatch):
+    said = iter(voice.LESSON)
+    monkeypatch.setattr(voice.local_speech, "hear", lambda audio: next(said))
+    assert lesson(*SAID * 3)[0]

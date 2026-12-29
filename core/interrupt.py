@@ -167,13 +167,13 @@ class InterruptWatcher:
         return self._judge(long=True)
 
     def _judge_finished(self) -> Interruption | None:
-        long = sum(seconds for seconds, loud in self._loud if loud) >= self.FINISHED - 1e-6
-        if not long:
+        spoken = sum(seconds for seconds, loud in self._loud if loud)
+        if spoken < self.FINISHED - 1e-6:
             return self._judge(long=False)
         if self._allowed(np.concatenate(_last(self._burst, self.VOICE_WINDOW + self.PAUSE))):
             return self._judge(long=True)
-        hit = self._judge(long=False)  # not Ethan, or can't tell: they can still ask him to be quiet
-        return hit if hit and hit.kind == "quiet" else None
+        # Not Ethan, or can't tell: a quick "stop" or "hold on" still counts, a longer sentence doesn't.
+        return self._judge(long=False) if spoken < self.LONG - 1e-6 else None
 
     def _judge(self, long: bool) -> Interruption | None:
         audio = np.concatenate(self._burst)

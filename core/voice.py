@@ -6,7 +6,6 @@ import os
 import sys
 import time
 from collections import deque
-from collections import deque
 from dataclasses import dataclass, replace
 from typing import Callable
 
@@ -20,7 +19,7 @@ from core.chat import IGNORE
 from core.confirm import use_spoken_confirmation
 from core.config import load_device_config
 from core.conversation import clear_pending, pending_summary
-from core.interrupt import Interruption, InterruptWatcher
+from core.interrupt import Interruption, InterruptWatcher, judge_words
 from core.mic import Microphone
 from core.persona import line
 from core.speech import SAMPLE_RATE, Playback, Speaker, transcribe_audio
@@ -77,16 +76,22 @@ class Ears:
             self.gate.wake_allowed if self.gate else None,
         )
         self.stream.clear()
-        while playback.playing:
+        overdue = None  # sound that arrived during his last words, while he was busy checking a word
+        while True:
+            if overdue is None and not playback.playing:
+                overdue = int(self.stream.waiting_seconds * SAMPLE_RATE / WAKE_FRAME)
+            if overdue is not None:
+                overdue -= 1
+                if overdue < 0:
+                    break
             frame, _ = self.stream.read(WAKE_FRAME)
             self.interruption = watcher.feed(frame)
             if self.interruption:
                 playback.stop()
                 console.print(f"[dim](Interrupted: {self.interruption.heard or 'hey Jarvis'})[/dim]")
                 return
-        # Whatever was in the queue is old, unless someone was mid-word as he finished.
+        # Someone may be mid-word as he finishes. Everything older has been judged.
         started = watcher.unfinished()
-        self.stream.clear()
         if len(started):
             self.stream.push_back(started)
 
@@ -227,7 +232,11 @@ def speak(speaker: Speaker, text: str, ears: Ears | None = None) -> None:
             ears.reset_wake()  # so the "hey Jarvis" that started this can't interrupt him
         playback = Playback(audio)
         try:
-            playback.start()
+            try:
+                playback.start()
+            except Exception as exc:  # no sound output: carry on silently rather than end voice mode
+                _warn_once("TTS failed", f"Couldn't play the sound: {exc}")
+                return
             if ears:
                 ears.listen_over(playback, text)
             else:
@@ -235,16 +244,16 @@ def speak(speaker: Speaker, text: str, ears: Ears | None = None) -> None:
         finally:
             playback.stop()
         if speaker.last_error:
-            warning = speaker.last_error[:180]
-            if warning not in _TTS_WARNINGS_SHOWN:
-                _TTS_WARNINGS_SHOWN.add(warning)
-                console.print(f"[yellow]Primary TTS warning:[/yellow] {warning}")
-        return
+            _warn_once("Primary TTS warning", speaker.last_error)
     else:
-        warning = (speaker.last_error or speaker.provider_status)[:180]
-        if warning not in _TTS_WARNINGS_SHOWN:
-            _TTS_WARNINGS_SHOWN.add(warning)
-            console.print(f"[yellow]TTS failed:[/yellow] {warning}")
+        _warn_once("TTS failed", speaker.last_error or speaker.provider_status)
+
+
+def _warn_once(title: str, warning: str) -> None:
+    warning = warning[:180]
+    if warning not in _TTS_WARNINGS_SHOWN:
+        _TTS_WARNINGS_SHOWN.add(warning)
+        console.print(f"[yellow]{title}:[/yellow] {warning}")
 
 
 def _model_names(prediction: dict) -> list[str]:
@@ -480,12 +489,13 @@ def _record_only_ethan(
         if pending is not None and (paused or now - pending + 1 >= window_blocks):
             sound = np.concatenate(chunks[burst : last_loud + 1])[-int(1.5 * SAMPLE_RATE) :]
             heard = gate.judge(sound)
-            if heard == voice_id.UNSURE and verdict and now - judged_at <= silence_blocks:
+            if heard != voice_id.UNSURE:
+                verdict, judged_at = heard, now
+            elif verdict and now - judged_at <= silence_blocks:
                 heard = verdict  # a stray word most likely belongs to whoever was just speaking
-            verdict, judged_at = heard, now
             if heard == voice_id.OTHER:
                 others_blocks += last_loud - pending + 1
-            else:
+            elif heard == voice_id.OWNER or not certain:  # stray words can't keep his recording open
                 if first is None:
                     first = pending
                     console.print("[dim]Heard speech...[/dim]")
@@ -603,6 +613,9 @@ def learn_voice(ears: Ears, speaker: Speaker) -> bool:
         for _ in range(LESSON_TRIES):
             tell(request)
             clip = record_command(ears.stream, settings, ears.threshold)
+            if clip.size and judge_words(local_speech.hear(clip), "", long=False) == "quiet":
+                tell("Very well. I've changed nothing.")
+                return False
             if voice_id.speech_seconds(clip) >= LESSON_MIN_SECONDS:
                 clips.append(clip)
                 break
@@ -678,7 +691,7 @@ def _run_conversation_session(
             break
         speaker = _handle_command(session, speaker, command)
         interruption = ears.take_interruption() if ears else None
-        if ears and voice_id.take_learning_request():
+        if ears and voice_id.take_learning_request() and not interruption:
             learn_voice(ears, speaker)
             break
         if interruption and session.turns:

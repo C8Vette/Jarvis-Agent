@@ -20,17 +20,25 @@ class Mic:
     def __init__(self, *runs):
         self.audio = np.concatenate([np.full(int(s * 16000), level, np.int16) for level, s in runs] or [np.zeros(0, np.int16)])
         self.cleared = 0
+        self.late = 0  # samples that have arrived but haven't been read, because he was busy checking
+
+    @property
+    def waiting_seconds(self):
+        return self.late / 16000
 
     def read(self, frames):
+        self.late = max(0, self.late - frames)
         chunk, self.audio = self.audio[:frames], self.audio[frames:]
         chunk = np.concatenate([chunk, np.zeros(frames - len(chunk), np.int16)])
         return chunk.reshape(-1, 1), False
 
     def clear(self):
         self.cleared += 1
+        self.audio, self.late = self.audio[self.late :], 0
 
     def push_back(self, audio):
         self.audio = np.concatenate([audio, self.audio])
+        self.late += len(audio)
 
 
 @pytest.fixture
@@ -198,7 +206,24 @@ def test_old_sound_is_cleared_when_he_speaks_and_when_he_finishes(stage):
     stage.heard, stage.replies = ["what's on today"], ["Three tasks, sir."]
     mic = Mic(*ASK, (0, 40))
     stage.run(mic)
-    assert mic.cleared == 2
+    assert mic.cleared == 1
+
+
+@pytest.mark.parametrize("started", [4.6, 4.92])
+def test_nothing_is_lost_while_he_checks_a_word_as_he_finishes(stage, monkeypatch, started):
+    """Each check takes a while, and what's said meanwhile waits in the queue."""
+    stage.heard = ["what's on today", "open Moodle please"]
+    stage.replies = ["Three tasks, sir.", "Done, sir."]
+    mic = Mic(*ASK, (0, started - 0.96), (2000, 0.48), (0, 0.48), (2000, 2.4), (0, 40))
+
+    def slow_check(audio):
+        mic.late = int(0.4 * 16000)
+        return ""
+
+    monkeypatch.setattr(voice.local_speech, "hear", slow_check)
+    stage.run(mic)
+    assert stage.requests == ["what's on today", "open Moodle please"]
+    assert np.count_nonzero(stage.uploads[1] == 2000) >= int(2.4 * 16000)
 
 
 def test_interrupting_can_be_switched_off(stage):
