@@ -19,6 +19,7 @@ from skills.settings import (
     set_tts_provider,
     tts_status,
 )
+from skills.voice_id import forget_voice, learn_voice, set_guest_mode, set_voice_id
 from skills.projects import add_project, list_projects, set_project_next_action, set_project_status
 from skills.reminders import add_reminder, complete_reminder, list_reminders
 from skills.gmail import gmail_connect, gmail_digest, gmail_status
@@ -200,6 +201,10 @@ HANDLERS = {
     "set_tts_enabled": set_tts_enabled,
     "tts_status": tts_status,
     "set_elevenlabs_voice": set_elevenlabs_voice,
+    "learn_voice": learn_voice,
+    "forget_voice": forget_voice,
+    "set_voice_id": set_voice_id,
+    "set_guest_mode": set_guest_mode,
     "set_assistant_mode": set_assistant_mode,
     "assistant_mode_status": assistant_mode_status,
     "search_web": search_web,
@@ -264,6 +269,38 @@ def _route_sentinel(text: str, command: str) -> str | None:
     return None
 
 
+_VOICE_ID_PHRASES = {
+    ("learn_voice", ""): {"learn my voice", "relearn my voice", "learn my voice again"},
+    ("forget_voice", ""): {"forget my voice"},
+    ("set_voice_id", "on"): {"turn voice id on", "turn on voice id", "voice id on"},
+    ("set_voice_id", "off"): {"turn voice id off", "turn off voice id", "voice id off"},
+    ("set_guest_mode", "on"): {
+        "i have guests",
+        "i've got guests",
+        "guest mode",
+        "guest mode on",
+        "turn on guest mode",
+        "turn guest mode on",
+    },
+    ("set_guest_mode", "off"): {
+        "my guests have left",
+        "my guests left",
+        "my guests are gone",
+        "guest mode off",
+        "turn off guest mode",
+        "turn guest mode off",
+    },
+}
+
+
+def _route_voice_id(text: str, command: str) -> str | None:
+    text = _strip_politeness(text).replace("i.d", "id").replace("id.", "id")
+    for (action, target), phrases in _VOICE_ID_PHRASES.items():
+        if text in phrases:
+            return _dispatch_action(action, target, command)
+    return None
+
+
 def _local_route(text: str, command: str):
     """Deterministic, no-API routing. All branches here are auto_allow opens.
     Returns a result string, or None to fall through to the LLM router."""
@@ -275,6 +312,10 @@ def _local_route(text: str, command: str):
     sentinel = _route_sentinel(text, command)
     if sentinel is not None:
         return sentinel
+
+    voice_id_request = _route_voice_id(text, command)
+    if voice_id_request is not None:
+        return voice_id_request
 
     # 1b) Personal operating loop
     if text in _BRIEF_PHRASES:
@@ -538,6 +579,9 @@ def fast_route(command: str) -> str | None:
     sentinel = _route_sentinel(text, command)
     if sentinel is not None:
         return sentinel
+    voice_id_request = _route_voice_id(text, command)
+    if voice_id_request is not None:
+        return voice_id_request
     if text in _BRIEF_PHRASES - _NOT_FAST_BRIEF_PHRASES:
         return _dispatch_action("daily_brief", "", command)
     match = re.match(r"^(?:open|launch|start)\s+(?:up\s+)?(?P<name>.+)$", text)

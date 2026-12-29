@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
+from typing import Callable
 
 import httpx
 import numpy as np
@@ -41,10 +42,12 @@ DEFAULT_THRESHOLD = 0.30
 DEFAULT_WAKE_CUTOFF = 0.15
 LOWEST_LEARNED_THRESHOLD = 0.25
 LEARNED_MARGIN = 0.05
-MIN_SPEECH_SECONDS = 0.8  # shorter clips can't be judged
+MIN_SPEECH_SECONDS = 0.5  # shorter clips can't be judged
+SURE_SPEECH_SECONDS = 0.8  # below this, a poor match is only doubt: his own short clips can score low
 GUEST_HOURS = 4
 
 _current_clip: np.ndarray | None = None
+_learning_requested = False
 
 
 def PRINT() -> Path:
@@ -216,7 +219,8 @@ def speech_seconds(audio: np.ndarray) -> float:
 def check(audio: np.ndarray, cutoff: float | None = None) -> Check:
     """Whose voice is it? With a lower `cutoff`, scores between it and the threshold are UNSURE."""
     try:
-        if speech_seconds(audio) < MIN_SPEECH_SECONDS:
+        seconds = speech_seconds(audio)
+        if seconds < MIN_SPEECH_SECONDS:
             return Check(UNSURE)
         saved = _voiceprint()
         if saved is None:
@@ -225,9 +229,63 @@ def check(audio: np.ndarray, cutoff: float | None = None) -> Check:
     except Exception:
         return Check(UNSURE, broken=True)
     limit = threshold()
+    if cutoff is None and seconds < SURE_SPEECH_SECONDS:
+        cutoff = wake_cutoff()
     if score >= limit:
         return Check(OWNER, score)
     return Check(OTHER if score < (limit if cutoff is None else cutoff) else UNSURE, score)
+
+
+class VoiceGate:
+    """Lets Ethan in and keeps other people out, for one conversation.
+
+    `confirmed` turns on once any clip in the conversation is certainly his. After that, words too
+    short to judge ("yes") are taken as his.
+    """
+
+    def __init__(self, say: Callable[[str], None] = lambda text: None) -> None:
+        self.confirmed = False
+        self._say = say  # every score goes in the voice log, so the limits can be tuned from real use
+        self._broken = False
+        self._unproven = np.array([], dtype=np.int16)  # the wake word, and anything unclear since
+
+    @property
+    def active(self) -> bool:
+        return not self._broken and checking()
+
+    def _check(self, audio: np.ndarray, cutoff: float | None = None) -> str:
+        """A check that lets everyone in if voice ID breaks, so he never goes deaf."""
+        result = check(audio, cutoff)
+        if result.broken:
+            self._broken = True
+            self._say("[yellow]Voice ID isn't working, so I'm answering everyone.[/yellow]")
+            return OWNER
+        score = "too short to score" if result.score is None else f"score {result.score:.2f}"
+        self._say(f"[dim]Voice ID: {result.verdict} ({score}).[/dim]")
+        if result.verdict == OWNER:
+            self.confirmed = True
+        elif result.verdict == OTHER:
+            note_ignored(result.score)
+        return result.verdict
+
+    def wake_allowed(self, audio: np.ndarray) -> bool:
+        """"Hey Jarvis" is short, so only a voice that's clearly someone else's is turned away."""
+        self._unproven = np.asarray(audio, dtype=np.int16).reshape(-1)
+        return not self.active or self._check(audio, wake_cutoff()) != OTHER
+
+    def allows_interruption(self, audio: np.ndarray) -> bool:
+        return not self.active or self._check(audio) == OWNER
+
+    def judge(self, audio: np.ndarray) -> str:
+        """Whose voice is this part of a recording?"""
+        return self._check(audio)
+
+    def judge_short(self, audio: np.ndarray) -> str:
+        """A whole request too short to judge alone: judge it with the wake word before it."""
+        if self.confirmed:
+            return OWNER
+        self._unproven = np.concatenate([self._unproven, audio])
+        return self._check(self._unproven)
 
 
 # ---------------------------------------------------------------- learning
@@ -267,6 +325,17 @@ def forget() -> bool:
     return had
 
 
+def request_learning() -> None:
+    global _learning_requested
+    _learning_requested = True
+
+
+def take_learning_request() -> bool:
+    global _learning_requested
+    taken, _learning_requested = _learning_requested, False
+    return taken
+
+
 # ---------------------------------------------------------------- guest mode
 
 
@@ -297,6 +366,11 @@ def set_current_clip(audio: np.ndarray | None) -> None:
     """The recording of the request being handled. None for typed commands and the Control Center."""
     global _current_clip
     _current_clip = audio
+
+
+def heard_by_voice() -> bool:
+    """Whether the request being handled came from the wake-word loop."""
+    return _current_clip is not None
 
 
 def current_is_owner() -> bool:

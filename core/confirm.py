@@ -12,7 +12,7 @@ import core.safety as safety
 from core.conversation import set_pending
 from core.persona import address
 
-YES_PHRASES = {"yes", "yeah", "yep", "yes please", "go ahead", "do it", "please", "confirm", "sure"}
+YES_PHRASES = {"yes", "yeah", "yep", "yes please", "yes go ahead", "go ahead", "do it", "please", "confirm", "sure"}
 
 # Actions that can't sensibly run by voice, with what to say instead.
 NOT_BY_VOICE = {

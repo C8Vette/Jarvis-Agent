@@ -6,18 +6,20 @@ import os
 import sys
 import time
 from collections import deque
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, replace
 from typing import Callable
 
 import numpy as np
 from rich.console import Console
 
 import core.local_speech as local_speech
+import core.voice_id as voice_id
 from core.assistant import AssistantSession
 from core.chat import IGNORE
 from core.confirm import use_spoken_confirmation
 from core.config import load_device_config
-from core.conversation import clear_pending
+from core.conversation import clear_pending, pending_summary
 from core.interrupt import Interruption, InterruptWatcher
 from core.mic import Microphone
 from core.persona import line
@@ -28,6 +30,8 @@ from sentinel.link import send_voice_state
 console = Console()
 
 WAKE_FRAME = int(SAMPLE_RATE * 0.08)  # what the wake-word detector expects
+WAKE_AUDIO_SECONDS = 2.0
+UNCLEAR = "\0unclear"  # someone spoke, but it was too short to tell whether it was Ethan
 
 
 def interrupting_enabled() -> bool:
@@ -51,6 +55,7 @@ class Ears:
     threshold: int
     wake: Callable[[np.ndarray], bool]
     reset_wake: Callable[[], None] = lambda: None
+    gate: voice_id.VoiceGate | None = None
     interruption: Interruption | None = None  # set when he was talked over; the conversation loop takes it
 
     def take_interruption(self) -> Interruption | None:
@@ -63,7 +68,14 @@ class Ears:
             playback.wait()
             self.stream.clear()
             return
-        watcher = InterruptWatcher(reply, self.threshold, local_speech.hear, lambda audio: True, self.wake)
+        watcher = InterruptWatcher(
+            reply,
+            self.threshold,
+            local_speech.hear,
+            self.gate.allows_interruption if self.gate else lambda audio: True,
+            self.wake,
+            self.gate.wake_allowed if self.gate else None,
+        )
         self.stream.clear()
         while playback.playing:
             frame, _ = self.stream.read(WAKE_FRAME)
@@ -349,9 +361,13 @@ def record_command(
     speech_threshold: int,
     opening: np.ndarray | None = None,
     cue: str = "now",
-) -> np.ndarray:
+    gate: voice_id.VoiceGate | None = None,
+) -> np.ndarray | None:
     """Record one request. `opening` is the start of it, if he's already talking. The listening
-    tone plays "now", "on_pause" (only if he stops to wait for it) or "never"."""
+    tone plays "now", "on_pause" (only if he stops to wait for it) or "never". With a gate, only
+    Ethan's voice counts; None means someone spoke, but it's unclear whether it was him."""
+    if gate and gate.active:
+        return _record_only_ethan(stream, settings, speech_threshold, opening, cue, gate)
     max_record_frames = int(SAMPLE_RATE * settings.command_seconds)
     max_wait_frames = int(SAMPLE_RATE * settings.start_timeout_seconds)
     block_frames = int(SAMPLE_RATE * 0.12)
@@ -418,16 +434,111 @@ def record_command(
     return _trim_silence(audio, speech_threshold, settings.pre_roll_seconds)
 
 
+def _record_only_ethan(
+    stream,
+    settings: VoiceSettings,
+    speech_threshold: int,
+    opening: np.ndarray | None,
+    cue: str,
+    gate: voice_id.VoiceGate,
+) -> np.ndarray | None:
+    """Like record_command, but the sound is judged about every 1.5 s, and at each pause. Only his
+    voice keeps the recording going, and the result is cut to run from his first words to his last."""
+    BLOCK = 0.12
+    window_blocks, pause_blocks, padding = 13, round(PAUSE_BEFORE_CUE / BLOCK), 7
+    silence_blocks = max(1, int(settings.silence_seconds / BLOCK))
+    min_blocks = max(1, int(settings.min_command_seconds / BLOCK))
+    max_wait_blocks = int(settings.start_timeout_seconds / BLOCK)
+
+    chunks: list[np.ndarray] = []
+    first = last = None  # his first and last blocks
+    certain = False
+    burst = pending = last_loud = None  # where this run of sound began, and the part not judged yet
+    loud_blocks = others_blocks = 0
+    verdict, judged_at = None, 0
+    if opening is not None and len(opening):
+        chunks.append(opening)
+        first, last, certain, verdict = 0, 0, True, voice_id.OWNER
+
+    console.print("[dim]Listening for your command...[/dim]")
+    if cue == "now":
+        play_cue(settings.listen_cue_hz, settings.cue_ms, settings.audible_cues)
+
+    while True:
+        frame, _ = stream.read(int(SAMPLE_RATE * BLOCK))
+        now = len(chunks)
+        chunks.append(frame.reshape(-1).copy())
+        if _rms(chunks[-1]) >= speech_threshold:
+            burst = now if burst is None else burst
+            pending = now if pending is None else pending
+            last_loud = now
+            loud_blocks += 1
+        paused = burst is not None and now - last_loud >= pause_blocks
+
+        if paused and cue == "on_pause" and first is None and loud_blocks <= WAKE_WORD_TAIL_BLOCKS:
+            pending = None
+        if pending is not None and (paused or now - pending + 1 >= window_blocks):
+            sound = np.concatenate(chunks[burst : last_loud + 1])[-int(1.5 * SAMPLE_RATE) :]
+            heard = gate.judge(sound)
+            if heard == voice_id.UNSURE and verdict and now - judged_at <= silence_blocks:
+                heard = verdict  # a stray word most likely belongs to whoever was just speaking
+            verdict, judged_at = heard, now
+            if heard == voice_id.OTHER:
+                others_blocks += last_loud - pending + 1
+            else:
+                if first is None:
+                    first = pending
+                    console.print("[dim]Heard speech...[/dim]")
+                last = last_loud
+                certain = certain or heard == voice_id.OWNER
+                cue = "never" if cue == "on_pause" else cue
+            pending = None
+        if paused:
+            burst, loud_blocks = None, 0
+
+        if cue == "on_pause" and first is None and burst is None and now + 1 >= pause_blocks:
+            cue = "played"
+            play_cue(settings.listen_cue_hz, settings.cue_ms, settings.audible_cues)
+
+        if first is not None and sum(map(len, chunks[first:])) >= SAMPLE_RATE * settings.command_seconds:
+            break
+        if pending is not None:
+            continue  # find out whose voice this is before deciding to stop
+        if first is None:
+            # Other people don't use up his time to start speaking, up to twice that time.
+            if len(chunks) - others_blocks >= max_wait_blocks or len(chunks) >= 2 * max_wait_blocks:
+                return np.array([], dtype=np.int16)
+        elif len(chunks) >= min_blocks and now - last >= silence_blocks:
+            break
+
+    if not certain:
+        whose = gate.judge_short(np.concatenate(chunks[first : last + 1]))
+        if whose != voice_id.OWNER:
+            return None if whose == voice_id.UNSURE else np.array([], dtype=np.int16)
+    play_cue(settings.done_cue_hz, settings.cue_ms, settings.audible_cues)
+    audio = np.concatenate(chunks[max(0, first - padding) : last + 1 + padding])
+    return _trim_silence(audio, speech_threshold, settings.pre_roll_seconds)
+
+
 def _listen_once(
-    stream, settings: VoiceSettings, speech_threshold: int, interruption: Interruption | None = None
+    stream,
+    settings: VoiceSettings,
+    speech_threshold: int,
+    interruption: Interruption | None = None,
+    gate: voice_id.VoiceGate | None = None,
 ) -> str:
     opening, cue = None, "now"
     if interruption:
         opening = interruption.audio if interruption.kind == "speech" else None
         cue = "on_pause" if interruption.kind == "wake" else "never"
-    command_audio = record_command(stream, settings, speech_threshold, opening, cue)
+    voice_id.set_current_clip(None)
+    command_audio = record_command(stream, settings, speech_threshold, opening, cue, gate)
+    if command_audio is None:
+        return UNCLEAR
     if command_audio.size == 0:
         return ""
+    if gate:
+        voice_id.set_current_clip(command_audio)  # for the few things only Ethan may do
 
     send_voice_state("thinking")
     console.print("[dim]Transcribing...[/dim]")
@@ -440,7 +551,10 @@ def _handle_command(session: AssistantSession, speaker: Speaker, command: str) -
     else:
         console.print(f"[bold green]You:[/bold green] {command}")
         console.print("[dim]Thinking...[/dim]")
-        response = session.process_text(command)
+        try:
+            response = session.process_text(command)
+        finally:
+            voice_id.set_current_clip(None)
         if response == IGNORE:
             console.print("[dim](Not meant for me; going quiet.)[/dim]\n")
             send_voice_state("idle")
@@ -463,6 +577,51 @@ def _handle_command(session: AssistantSession, speaker: Speaker, command: str) -
     return speaker
 
 
+LESSON = [
+    "Hey Jarvis, what does the rest of my week look like?",
+    "Remind me to email my professor on Friday afternoon.",
+    "Open my notes and tell me what I should work on next.",
+]
+LESSON_TRIES = 3
+LESSON_MIN_SECONDS = 1.2
+
+
+def learn_voice(ears: Ears, speaker: Speaker) -> bool:
+    """Have Ethan repeat three sentences, and learn his voice from them. The recordings aren't kept."""
+
+    def tell(text: str) -> None:
+        console.print(f"[bold blue]Jarvis:[/bold blue] {text}\n")
+        send_voice_state("speaking", text)
+        speak(speaker, text)
+        ears.stream.clear()
+        send_voice_state("listening")
+
+    settings = replace(ears.settings, silence_seconds=1.2)
+    clips = []
+    for sentence in LESSON:
+        request = f"Repeat after me: {sentence}"
+        for _ in range(LESSON_TRIES):
+            tell(request)
+            clip = record_command(ears.stream, settings, ears.threshold)
+            if voice_id.speech_seconds(clip) >= LESSON_MIN_SECONDS:
+                clips.append(clip)
+                break
+            request = f"I didn't get enough of that. Once more: {sentence}"
+        else:
+            tell("I couldn't hear you well enough, so I've changed nothing. We can try again whenever you like.")
+            return False
+    try:
+        learned = voice_id.enroll(clips)
+    except Exception as exc:
+        console.print(f"[yellow]Couldn't learn the voice:[/yellow] {exc}")
+        learned = False
+    if learned:
+        tell("I know your voice now, and I'll answer only you. If you have company, say: I have guests.")
+    else:
+        tell("Those didn't sound like one voice, so I've changed nothing. Try again somewhere quieter.")
+    return learned
+
+
 def _run_conversation_session(
     stream,
     settings: VoiceSettings,
@@ -476,6 +635,8 @@ def _run_conversation_session(
     always gets a turn."""
     session = AssistantSession(mode_name=mode_name, source="voice")
     session.ears = ears
+    gate = ears.gate if ears else None
+    asked_again = False
     interruption = None
     if session.mode.continuous_session:
         console.print(
@@ -493,7 +654,18 @@ def _run_conversation_session(
             break
 
         send_voice_state("listening")
-        command = _listen_once(stream, settings, speech_threshold, interruption)
+        command = _listen_once(stream, settings, speech_threshold, interruption, gate)
+        if command == UNCLEAR and not asked_again:
+            asked_again = True
+            console.print("[dim](Too short to tell whose voice that was.)[/dim]")
+            speaker = _handle_command(session, speaker, "")
+            interruption = ears.take_interruption()
+            if interruption and interruption.kind == "quiet":
+                break
+            last_heard = time.monotonic()
+            continue
+        if command == UNCLEAR:
+            command = ""
         if not command:
             console.print("[dim]No follow-up heard.[/dim]\n" if turns else "[dim]No command heard.[/dim]\n")
             break
@@ -506,6 +678,9 @@ def _run_conversation_session(
             break
         speaker = _handle_command(session, speaker, command)
         interruption = ears.take_interruption() if ears else None
+        if ears and voice_id.take_learning_request():
+            learn_voice(ears, speaker)
+            break
         if interruption and session.turns:
             session.turns[-1].interrupted = True
         if stop_after_response or (session.turns and session.turns[-1].response == IGNORE):
@@ -515,8 +690,9 @@ def _run_conversation_session(
                 clear_pending()
                 break
             turn_limit = max(turn_limit, turns + 1)
-        asked = bool(session.turns) and session.turns[-1].response.rstrip().endswith("?")
-        if asked and turns >= turn_limit and not extra_turn_given:
+        waiting = bool(pending_summary())  # he needs a yes before he can go on
+        asked = waiting or (bool(session.turns) and session.turns[-1].response.rstrip().endswith("?"))
+        if asked and turns >= turn_limit and (waiting or not extra_turn_given):
             turn_limit += 1  # listen for his answer to the question
             extra_turn_given = True
         # Start the follow-up window once he has finished speaking, not when he heard you.
@@ -531,6 +707,7 @@ def run_voice_loop(mode_name: str | None = None) -> None:
     make_console_safe()
     use_spoken_confirmation()
     sd, Model, oww_utils = _require_audio_stack()
+    voice_id.end_guest_mode()
     keep_voice_studio_ready(say=console.print)
     local_speech.start_loading(say=console.print)
     settings = VoiceSettings.from_config()
@@ -571,9 +748,11 @@ def run_voice_loop(mode_name: str | None = None) -> None:
             )
             levels = MicLevels(noise_floor)
             known_models_printed = False
+            wake_audio = deque(maxlen=round(WAKE_AUDIO_SECONDS * SAMPLE_RATE / frame_size))
             while True:
                 frame, _ = stream.read(frame_size)
                 levels.add(frame.reshape(-1))
+                wake_audio.append(frame.reshape(-1))
                 prediction = model.predict(frame.reshape(-1))
 
                 if not known_models_printed:
@@ -585,6 +764,11 @@ def run_voice_loop(mode_name: str | None = None) -> None:
                 score = _wake_score(prediction, settings.wake_word)
                 now = time.monotonic()
                 if score < settings.wake_threshold or now - last_activation < settings.cooldown_seconds:
+                    continue
+
+                gate = voice_id.VoiceGate(say=console.print)
+                if not gate.wake_allowed(np.concatenate(wake_audio)):
+                    console.print("[dim](That \"hey Jarvis\" wasn't Ethan, so I'm ignoring it.)[/dim]")
                     continue
 
                 last_activation = now
@@ -606,11 +790,12 @@ def run_voice_loop(mode_name: str | None = None) -> None:
                     speech_threshold,
                     speaker,
                     mode_name=session.mode.name,
-                    ears=Ears(stream, settings, speech_threshold, is_wake_word, model.reset),
+                    ears=Ears(stream, settings, speech_threshold, is_wake_word, model.reset, gate),
                 )
                 # Start afresh, so a "hey Jarvis" from this conversation can't wake him again.
                 model.reset()
                 stream.clear()
+                wake_audio.clear()
                 last_activation = time.monotonic()
     except KeyboardInterrupt:
         console.print("\n[bold cyan]Jarvis voice mode stopped.[/bold cyan]")

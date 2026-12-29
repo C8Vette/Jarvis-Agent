@@ -44,7 +44,7 @@ def test_the_tests_never_touch_the_real_voiceprint():
 def test_three_answers(known):
     assert voice_id.check(clip(0.5)).verdict == OWNER
     assert voice_id.check(clip(0.2)).verdict == OTHER
-    assert voice_id.check(clip(0.5, seconds=0.5)).verdict == UNSURE
+    assert voice_id.check(clip(0.5, seconds=0.4)).verdict == UNSURE
     assert voice_id.check(clip(0.5)).score == pytest.approx(0.5, abs=0.01)
 
 
@@ -52,6 +52,13 @@ def test_a_lower_cutoff_leaves_room_for_doubt(known):
     assert voice_id.check(clip(0.2), cutoff=0.15).verdict == UNSURE
     assert voice_id.check(clip(0.1), cutoff=0.15).verdict == OTHER
     assert voice_id.check(clip(0.5), cutoff=0.15).verdict == OWNER
+
+
+def test_a_short_clip_can_confirm_him_but_rarely_rules_him_out(known):
+    """Between 0.5 and 0.8 s a match can be trusted, but a poor score can still be him."""
+    assert voice_id.check(clip(0.5, seconds=0.6)).verdict == OWNER
+    assert voice_id.check(clip(0.2, seconds=0.6)).verdict == UNSURE
+    assert voice_id.check(clip(0.1, seconds=0.6)).verdict == OTHER
 
 
 def test_quiet_around_a_word_is_not_speech(known):

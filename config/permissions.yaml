@@ -21,6 +21,10 @@ auto_allow:
   - set_tts_enabled
   - tts_status
   - set_elevenlabs_voice
+  - learn_voice
+  - forget_voice
+  - set_voice_id
+  - set_guest_mode
   - set_assistant_mode
   - assistant_mode_status
   - search_web

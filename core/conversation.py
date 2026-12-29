@@ -57,8 +57,13 @@ def handle_pending(
     _PENDING = None
 
     if pending.action == "confirm_action":
+        import core.voice_id as voice_id
         from core.confirm import is_yes
+        from core.persona import address
 
+        if is_yes(text) and not voice_id.current_is_owner():
+            _PENDING = pending  # keep waiting: a short "yes" could be anyone's
+            return f"Say 'yes, go ahead, Jarvis' so I know it's you, {address()}."
         if is_yes(text):
             return dispatch(pending.data["action"], pending.data.get("target", ""), command, confirmed=True)
         return None  # anything else cancels it and is handled as a new request

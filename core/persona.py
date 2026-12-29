@@ -61,6 +61,26 @@ PHRASEBOOK: dict[str, list[str]] = {
         "Sorry, {address}, I missed that.",
         "Once more, {address}? I didn't quite catch it.",
     ],
+    "only_ethan": [
+        "I'm not certain that was Ethan, so I'll leave that alone. It can be done from the Control Center.",
+        "Only Ethan can ask me for that, and I couldn't be sure of the voice. The Control Center will do it.",
+    ],
+    "voice_lesson": [
+        "Very good, {address}. I'll say three short sentences. Repeat each one after the tone.",
+        "Certainly, {address}. Three short sentences, then. Repeat each one after the tone.",
+    ],
+    "voice_forgotten": [
+        "I've forgotten your voice, {address}. I'll answer anyone until you teach me again.",
+        "Done, {address}. Your voice is forgotten, so I'll answer anyone.",
+    ],
+    "guests_on": [
+        "Of course, {address}. I'll answer everyone until your guests have left.",
+        "Very good, {address}. I'm at your guests' service too.",
+    ],
+    "guests_off": [
+        "Understood, {address}. Back to just the two of us.",
+        "Very good, {address}. I'll answer only you again.",
+    ],
     "ready": [
         "Ready when you are, {address}.",
         "At your service, {address}.",

@@ -124,6 +124,30 @@ ACTION_REGISTRY: dict[str, ActionDefinition] = {
         default_policy=AUTO_ALLOW,
         risk="local_settings_write",
     ),
+    "learn_voice": ActionDefinition(
+        name="learn_voice",
+        description="Learn Ethan's voice, so Jarvis answers only him.",
+        default_policy=AUTO_ALLOW,
+        risk="local_settings_write",
+    ),
+    "forget_voice": ActionDefinition(
+        name="forget_voice",
+        description="Forget Ethan's voice.",
+        default_policy=AUTO_ALLOW,
+        risk="local_settings_write",
+    ),
+    "set_voice_id": ActionDefinition(
+        name="set_voice_id",
+        description="Switch voice ID on or off.",
+        default_policy=AUTO_ALLOW,
+        risk="local_settings_write",
+    ),
+    "set_guest_mode": ActionDefinition(
+        name="set_guest_mode",
+        description="Switch guest mode on or off. While it's on, Jarvis answers everyone.",
+        default_policy=AUTO_ALLOW,
+        risk="local_settings_write",
+    ),
     "set_assistant_mode": ActionDefinition(
         name="set_assistant_mode",
         description="Switch Jarvis between command, conversation, push-to-talk, and assist modes.",
