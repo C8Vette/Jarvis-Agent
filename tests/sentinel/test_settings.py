@@ -1,5 +1,6 @@
 import datetime
-from sentinel.settings import load_sentinel_settings, merge_sentinel_config, settings_to_dict
+import pytest
+from sentinel.settings import SENTINEL_LOOKS, load_sentinel_settings, merge_sentinel_config, settings_to_dict
 
 
 def test_defaults_when_section_missing():
@@ -47,3 +48,19 @@ def test_quiet_hours_window_crosses_midnight():
     assert s.in_quiet_hours(datetime.time(23, 30)) and s.in_quiet_hours(datetime.time(6, 59))
     assert not s.in_quiet_hours(datetime.time(12, 0))
     assert not load_sentinel_settings({}).in_quiet_hours(datetime.time(23, 30))
+
+
+def test_look_defaults_to_classic():
+    assert SENTINEL_LOOKS == ("classic", "red", "orb", "cloud")
+    assert load_sentinel_settings({}).look == "classic"
+
+
+@pytest.mark.parametrize("bad", ["blue", 4, None, ["red"]])
+def test_an_unknown_look_means_classic(bad):
+    assert load_sentinel_settings({"sentinel": {"look": bad}}).look == "classic"
+
+
+@pytest.mark.parametrize("look", ["classic", "red", "orb", "cloud"])
+def test_look_survives_saving_other_settings(look):
+    assert merge_sentinel_config({"look": look}, {"size": 200})["look"] == look
+    assert merge_sentinel_config({"size": 200}, {"look": look}) == {**merge_sentinel_config({"size": 200}, {}), "look": look}

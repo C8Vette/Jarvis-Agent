@@ -9,12 +9,14 @@ from dataclasses import dataclass, field
 
 CORNERS = ("top_left", "top_right", "bottom_left", "bottom_right")
 
+SENTINEL_LOOKS = ("classic", "red", "orb", "cloud")
 _ENUMS = {
     "start_mode": ("wander", "stay"),
     "wander_speed": ("slow", "normal", "fast"),
     "restlessness": ("low", "medium", "high"),
     "fullscreen_corner": CORNERS,
     "fullscreen_behavior": ("warp_quiet", "hide", "ignore"),
+    "look": SENTINEL_LOOKS,
 }
 _BOOLS = ("enabled", "eye_follows_cursor", "hologram", "quiet_hours_enabled")
 _SIZE_RANGE = (60, 300)
@@ -32,6 +34,7 @@ class Spot:
 @dataclass
 class SentinelSettings:
     enabled: bool = True
+    look: str = "classic"
     start_mode: str = "wander"
     size: int = 120
     wander_speed: str = "normal"
@@ -207,6 +210,7 @@ def settings_to_dict(s: SentinelSettings) -> dict:
         spots.append(item)
     return {
         "enabled": s.enabled,
+        "look": s.look,
         "start_mode": s.start_mode,
         "size": s.size,
         "wander_speed": s.wander_speed,

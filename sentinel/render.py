@@ -9,6 +9,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QRadialGradient
 
 CYAN = (79, 216, 255)
+RED = (255, 44, 32)
 AMBER = (255, 176, 59)
 NODE_COUNT = 84
 EDGE_LIMIT = 0.42
@@ -68,7 +69,10 @@ def _rotate(p, ay: float, ax: float) -> tuple[float, float, float]:
 
 
 class SentinelPainter:
-    def __init__(self, seed: int = 7) -> None:
+    """The wireframe body. Other looks (sentinel/looks.py) replace `_paint_body` and keep the rest."""
+
+    def __init__(self, seed: int = 7, colour: tuple[int, int, int] = CYAN) -> None:
+        self.colour = colour
         rng = random.Random(seed)
         self.rng = rng
         self.nodes = _fibonacci_sphere(NODE_COUNT, rng)
@@ -82,15 +86,14 @@ class SentinelPainter:
         self._blink = 0.0
         self._next_blink = 2.5 + rng.random() * 4.5
 
-    @staticmethod
-    def _colour(look: Look, alpha: float, whiten: float = 0.0) -> QColor:
+    def _colour(self, look: Look, alpha: float, whiten: float = 0.0) -> QColor:
         k = max(0.0, min(1.0, look.alert))
-        rgb = [c + (a - c) * k for c, a in zip(CYAN, AMBER)]
+        rgb = [c + (a - c) * k for c, a in zip(self.colour, AMBER)]
         rgb = [c + (255 - c) * whiten for c in rgb]
         return QColor(int(rgb[0]), int(rgb[1]), int(rgb[2]), int(max(0.0, min(1.0, alpha)) * 255))
 
     def paint(self, p: QPainter, size: int, look: Look, gaze: tuple[float, float], t: float, dt: float,
-              voice: float = 0.0, warp: float | None = None) -> None:
+              voice: float = 0.0, warp: float | None = None, mood: str = "idle") -> None:
         side = canvas_side(size)
         cx, cy = side / 2, side * 0.42
         self.spin += dt * look.speed
@@ -111,7 +114,7 @@ class SentinelPainter:
 
         p.setRenderHint(QPainter.Antialiasing, True)
         if R > 0.5:
-            self._paint_orb(p, cx, cy, R, look, gaze, t, voice)
+            self._paint_body(p, cx, cy, R, look, gaze, t, dt, voice, mood)
 
         if warp is not None:
             flash = max(0.0, 1.0 - abs(warp - 0.5) * 2)
@@ -124,8 +127,13 @@ class SentinelPainter:
                 p.setBrush(g)
                 p.drawEllipse(QPointF(cx, cy), base_r * 0.2, base_r * 0.2)
 
-    def _paint_orb(self, p: QPainter, cx: float, cy: float, R: float, look: Look,
-                   gaze: tuple[float, float], t: float, voice: float) -> None:
+    def _paint_body(self, p: QPainter, cx: float, cy: float, R: float, look: Look, gaze: tuple[float, float],
+                    t: float, dt: float, voice: float, mood: str) -> None:
+        self._paint_glow(p, cx, cy, R, look, t, voice)
+        self._paint_net(p, cx, cy, R, look, t)
+        self._paint_eye(p, cx, cy, R, look, gaze, voice)
+
+    def _paint_glow(self, p: QPainter, cx: float, cy: float, R: float, look: Look, t: float, voice: float) -> None:
         col = lambda a, w=0.0: self._colour(look, a, w)  # noqa: E731
         p.setCompositionMode(QPainter.CompositionMode_Plus)
         p.setPen(Qt.NoPen)
@@ -144,6 +152,9 @@ class SentinelPainter:
                 radius = R * (1.9 - 0.9 * phase)
                 p.drawEllipse(QPointF(cx, cy), radius, radius)
 
+    def _paint_net(self, p: QPainter, cx: float, cy: float, R: float, look: Look, t: float) -> None:
+        col = lambda a, w=0.0: self._colour(look, a, w)  # noqa: E731
+        p.setCompositionMode(QPainter.CompositionMode_Plus)
         ay, ax = self.spin * 0.5, 0.3
         rotated = [_rotate(n, ay, ax) for n in self.nodes]
         for i, j in self.edges:
@@ -159,9 +170,18 @@ class SentinelPainter:
             p.setBrush(col(0.2 + depth * 0.6 + fire * 0.4, fire * 0.6))
             p.drawEllipse(QPointF(cx + x * R, cy + y * R), radius, radius)
 
+    @staticmethod
+    def _eye_at(cx: float, cy: float, R: float, gaze: tuple[float, float]) -> tuple[float, float]:
         gx = max(-1.0, min(1.0, gaze[0]))
         gy = max(-1.0, min(1.0, gaze[1]))
-        ex, ey = cx + gx * R * 0.5, cy + gy * R * 0.5
+        return cx + gx * R * 0.5, cy + gy * R * 0.5
+
+    def _paint_eye(self, p: QPainter, cx: float, cy: float, R: float, look: Look, gaze: tuple[float, float],
+                   voice: float) -> None:
+        col = lambda a, w=0.0: self._colour(look, a, w)  # noqa: E731
+        p.setCompositionMode(QPainter.CompositionMode_Plus)
+        p.setPen(Qt.NoPen)
+        ex, ey = self._eye_at(cx, cy, R, gaze)
         er = R * 0.26
         openness = max(0.06, 1 - math.sin(self._blink * math.pi))
         p.save()
@@ -190,13 +210,13 @@ class SentinelPainter:
 
 
 def render_to_image(painter: SentinelPainter, size: int, look: Look, gaze=(0.0, 0.0), t: float = 1.0,
-                    voice: float = 0.0, warp: float | None = None) -> QImage:
+                    voice: float = 0.0, warp: float | None = None, mood: str = "idle") -> QImage:
     side = canvas_side(size)
     image = QImage(side, side, QImage.Format_ARGB32_Premultiplied)
     image.fill(Qt.transparent)
     qp = QPainter(image)
     try:
-        painter.paint(qp, size, replace(look), gaze, t, 0.0, voice, warp)
+        painter.paint(qp, size, replace(look), gaze, t, 0.0, voice, warp, mood)
     finally:
         qp.end()
     return image

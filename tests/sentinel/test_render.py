@@ -1,7 +1,7 @@
 import pytest
 pytest.importorskip("PySide6")
 from PySide6.QtWidgets import QApplication
-from sentinel.render import LOOKS, SentinelPainter, canvas_side, render_to_image
+from sentinel.render import LOOKS, RED, SentinelPainter, canvas_side, render_to_image
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -39,3 +39,10 @@ def test_eye_follows_gaze():
         img = render_to_image(SentinelPainter(), 120, LOOKS["idle"], gaze=gaze)
         return max(((img.pixelColor(x, y).lightness(), x) for y in range(img.height()) for x in range(img.width())))[1]
     assert brightest_x((1.0, 0.0)) > brightest_x((-1.0, 0.0))
+
+
+def test_a_red_body_is_red_until_it_needs_you():
+    r, g, b, n = avg_colour(render_to_image(SentinelPainter(colour=RED), 120, LOOKS["idle"]))
+    assert n > 50 and r > 2 * g and r > 2 * b
+    r, g, b, _ = avg_colour(render_to_image(SentinelPainter(colour=RED), 120, LOOKS["alert"]))
+    assert r > g > 1.5 * b
