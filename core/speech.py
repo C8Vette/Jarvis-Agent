@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import tempfile
+import time
 import wave
 from dataclasses import dataclass
 from pathlib import Path
@@ -129,20 +130,112 @@ def _env_int(name: str, default: int) -> int:
     return default if value is None else int(value)
 
 
-def play_pcm(audio: bytes) -> None:
-    """Play mono 16-bit PCM at SAMPLE_RATE and wait for it to finish."""
-    import winsound
+@dataclass(frozen=True)
+class SpokenAudio:
+    """One spoken reply as mono 16-bit samples. Empty means there's nothing for Jarvis to play."""
 
-    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-        path = Path(tmp.name)
+    samples: np.ndarray
+    rate: int = SAMPLE_RATE
+
+    @property
+    def seconds(self) -> float:
+        return len(self.samples) / self.rate
+
+    @classmethod
+    def nothing(cls) -> "SpokenAudio":
+        return cls(np.array([], dtype=np.int16))
+
+    @classmethod
+    def from_pcm(cls, data: bytes, rate: int = SAMPLE_RATE) -> "SpokenAudio":
+        samples = np.frombuffer(data[: len(data) // 2 * 2], dtype=np.int16)
+        if not len(samples):
+            raise ValueError("the voice sent no audio")
+        return cls(samples, rate)
+
+    @classmethod
+    def from_wav(cls, path: Path) -> "SpokenAudio":
+        with wave.open(str(path), "rb") as wav:
+            channels = wav.getnchannels()
+            if wav.getsampwidth() != 2:
+                raise ValueError("the voice didn't send 16-bit audio")
+            audio = cls.from_pcm(wav.readframes(wav.getnframes()), wav.getframerate())
+        return cls(audio.samples[::channels], audio.rate)
+
+
+def _delete(path: Path) -> None:
     try:
-        write_wav(path, np.frombuffer(audio, dtype=np.int16), SAMPLE_RATE)
-        winsound.PlaySound(str(path), winsound.SND_FILENAME)
-    finally:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _temporary_wav() -> Path:
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+        return Path(tmp.name)
+
+
+class Playback:
+    """Plays one reply through whatever Windows' sound output is now, and can stop it at once."""
+
+    TAIL_SECONDS = 0.2  # the sound card runs a little behind
+
+    def __init__(self, audio: SpokenAudio) -> None:
+        self._audio = audio
+        self._path: Path | None = None
+        self._ends_at = 0.0
+
+    def start(self) -> None:
+        if not len(self._audio.samples):
+            return
+        import winsound
+
+        self._path = _temporary_wav()
         try:
-            path.unlink(missing_ok=True)
-        except OSError:
-            pass
+            write_wav(self._path, self._audio.samples, self._audio.rate)
+            winsound.PlaySound(
+                str(self._path), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT
+            )
+        except Exception:
+            self._finish()
+            raise
+        self._ends_at = time.monotonic() + self._audio.seconds + self.TAIL_SECONDS
+
+    @property
+    def playing(self) -> bool:
+        if self._path is None:
+            return False
+        if time.monotonic() < self._ends_at:
+            return True
+        self.stop()  # Windows holds the file open until it's told to let go
+        return False
+
+    def stop(self) -> None:
+        if self._path is None:
+            return
+        import winsound
+
+        try:
+            winsound.PlaySound(None, 0)
+        finally:
+            self._finish()
+
+    def wait(self) -> None:
+        try:
+            while self.playing:
+                time.sleep(0.02)
+        finally:
+            self.stop()
+
+    def _finish(self) -> None:
+        if self._path is not None:
+            _delete(self._path)
+            self._path = None
+
+
+def play_audio(audio: SpokenAudio) -> None:
+    playback = Playback(audio)
+    playback.start()
+    playback.wait()
 
 
 class TTSProvider:
@@ -152,7 +245,8 @@ class TTSProvider:
     def available(self) -> bool:
         return True
 
-    def say(self, text: str) -> bool:
+    def synthesize(self, text: str) -> SpokenAudio | None:
+        """The spoken text, without playing it. None means it failed, and last_error says why."""
         raise NotImplementedError
 
 
@@ -162,9 +256,9 @@ class NullTTSProvider(TTSProvider):
     def available(self) -> bool:
         return False
 
-    def say(self, text: str) -> bool:
+    def synthesize(self, text: str) -> SpokenAudio | None:
         self.last_error = "TTS provider is disabled"
-        return False
+        return None
 
 
 class LocalPyttsx3Provider(TTSProvider):
@@ -197,12 +291,21 @@ class LocalPyttsx3Provider(TTSProvider):
     def available(self) -> bool:
         return self._ensure_engine()
 
-    def say(self, text: str) -> bool:
+    def synthesize(self, text: str) -> SpokenAudio | None:
         if not self._ensure_engine():
-            return False
-        self._engine.say(text)
-        self._engine.runAndWait()
-        return True
+            return None
+        path = _temporary_wav()
+        try:
+            self._engine.save_to_file(text, str(path))
+            self._engine.runAndWait()
+            audio = SpokenAudio.from_wav(path)
+            self.last_error = ""
+            return audio
+        except Exception as exc:
+            self.last_error = str(exc)
+            return None
+        finally:
+            _delete(path)
 
 
 class WindowsSpeechProvider(TTSProvider):
@@ -212,13 +315,15 @@ class WindowsSpeechProvider(TTSProvider):
         self._settings = settings
         self.last_error = ""
 
-    def say(self, text: str) -> bool:
+    def synthesize(self, text: str) -> SpokenAudio | None:
+        path = _temporary_wav()
         script = (
             "$text = [Console]::In.ReadToEnd(); "
             "Add-Type -AssemblyName System.Speech; "
             "$speaker = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
             f"$speaker.Rate = {max(-10, min(10, int((self._settings.local_rate - 185) / 20)))}; "
-            "$speaker.Speak($text);"
+            "$speaker.SetOutputToWaveFile($env:JARVIS_WAV_PATH); "
+            "$speaker.Speak($text); $speaker.Dispose();"
         )
         try:
             result = subprocess.run(
@@ -227,17 +332,19 @@ class WindowsSpeechProvider(TTSProvider):
                 text=True,
                 capture_output=True,
                 timeout=30,
+                env={**os.environ, "JARVIS_WAV_PATH": str(path)},
             )
+            if result.returncode != 0:
+                self.last_error = (result.stderr or result.stdout or "Windows speech failed").strip()
+                return None
+            audio = SpokenAudio.from_wav(path)
+            self.last_error = ""
+            return audio
         except Exception as exc:
             self.last_error = str(exc)
-            return False
-
-        if result.returncode != 0:
-            self.last_error = (result.stderr or result.stdout or "Windows speech failed").strip()
-            return False
-
-        self.last_error = ""
-        return True
+            return None
+        finally:
+            _delete(path)
 
 
 class ElevenLabsProvider(TTSProvider):
@@ -262,9 +369,9 @@ class ElevenLabsProvider(TTSProvider):
         self.last_error = ""
         return True
 
-    def say(self, text: str) -> bool:
+    def synthesize(self, text: str) -> SpokenAudio | None:
         if not self.available():
-            return False
+            return None
 
         url = f"https://api.elevenlabs.io/v1/text-to-speech/{self._settings.elevenlabs_voice_id}"
         params = {"output_format": self._settings.elevenlabs_output_format}
@@ -285,29 +392,29 @@ class ElevenLabsProvider(TTSProvider):
         try:
             response = httpx.post(url, params=params, json=payload, headers=headers, timeout=30)
             response.raise_for_status()
-            self._play_audio(response.content)
-            return True
+            return self._to_audio(response.content)
         except httpx.HTTPStatusError as exc:
             details = exc.response.text[:300] if exc.response is not None else ""
             self.last_error = f"HTTP {exc.response.status_code}: {details}"
             if exc.response.status_code == 402 or "paid_plan_required" in details:
                 self._disabled_for_session = True
-            return False
+            return None
         except Exception as exc:
             self.last_error = str(exc)
-            return False
+            return None
 
-    def _play_audio(self, audio: bytes) -> None:
-        if self._settings.elevenlabs_output_format.startswith("pcm_"):
-            play_pcm(audio)
-            return
+    def _to_audio(self, audio: bytes) -> SpokenAudio:
+        output_format = self._settings.elevenlabs_output_format
+        if output_format.startswith("pcm_"):
+            return SpokenAudio.from_pcm(audio, int(output_format.removeprefix("pcm_")))
 
-        # Fallback for non-PCM formats: let Windows pick the default player.
+        # Other formats go to Windows' default player, which Jarvis can't stop.
         suffix = ".mp3"
         with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
             tmp.write(audio)
             path = Path(tmp.name)
         os.startfile(path)
+        return SpokenAudio.nothing()
 
 
 class VoiceStudioProvider(TTSProvider):
@@ -345,9 +452,9 @@ class VoiceStudioProvider(TTSProvider):
         self.last_error = f'Voice Studio has no voice called "{self._voice}"'
         return False
 
-    def say(self, text: str) -> bool:
+    def synthesize(self, text: str) -> SpokenAudio | None:
         if not self._voice_id and not self.available():
-            return False
+            return None
         try:
             response = httpx.post(
                 f"{self._url}/v1/text-to-speech/{self._voice_id}",
@@ -356,12 +463,12 @@ class VoiceStudioProvider(TTSProvider):
                 timeout=self.SPEAK_TIMEOUT,
             )
             response.raise_for_status()
-            play_pcm(response.content)
+            audio = SpokenAudio.from_pcm(response.content)
             self.last_error = ""
-            return True
+            return audio
         except Exception as exc:
             self.last_error = str(exc)
-            return False
+            return None
 
 
 class Speaker:
@@ -409,19 +516,29 @@ class Speaker:
             return VoiceStudioProvider(self.settings)
         return NullTTSProvider()
 
-    def say(self, text: str) -> bool:
+    def prepare(self, text: str) -> SpokenAudio | None:
+        """The reply as audio, from the first voice that can manage it. None when none can."""
         self.last_error = ""
         self.last_provider_used = ""
         if not self.settings.enabled or not text.strip():
-            return True
+            return SpokenAudio.nothing()
 
         errors = []
         for provider in self.providers:
-            if provider.available() and provider.say(text):
+            audio = provider.synthesize(text) if provider.available() else None
+            if audio is not None:
                 self.last_provider_used = provider.name
                 self.last_error = "; ".join(errors)
-                return True
+                return audio
             if provider.last_error:
                 errors.append(f"{provider.name}: {provider.last_error}")
         self.last_error = "; ".join(errors)
-        return False
+        return None
+
+    def say(self, text: str) -> bool:
+        """Speak and wait until it's finished."""
+        audio = self.prepare(text)
+        if audio is None:
+            return False
+        play_audio(audio)
+        return True

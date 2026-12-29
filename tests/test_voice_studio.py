@@ -52,9 +52,15 @@ def studio():
 def played(monkeypatch):
     """What each voice said, without making a sound."""
     log = []
-    monkeypatch.setattr(speech, "play_pcm", lambda audio: log.append(("audio", audio)))
+    plain = speech.SpokenAudio.from_pcm(b"\x07\x00")
+
+    def play(audio):
+        if audio is not plain:
+            log.append(("audio", audio.samples.tobytes()))
+
+    monkeypatch.setattr(speech, "play_audio", play)
     monkeypatch.setattr(speech.LocalPyttsx3Provider, "available", lambda self: True)
-    monkeypatch.setattr(speech.LocalPyttsx3Provider, "say", lambda self, text: log.append(("plain", text)) or True)
+    monkeypatch.setattr(speech.LocalPyttsx3Provider, "synthesize", lambda self, text: log.append(("plain", text)) or plain)
     return log
 
 
